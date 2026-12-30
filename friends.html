@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Bring your friends · bFriendsX</title>
-<meta name="description" content="Open your Facebook, Instagram, LinkedIn or X export, pick who to bring, and send each of them a link. Read on your device; nothing is uploaded.">
+<meta name="description" content="Open your Facebook, Instagram, LinkedIn or X export, pick who to bring, and send each of them a link. The file is read on your device.">
 <meta name="theme-color" content="#000000">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -22,7 +22,7 @@
 
   <section class="panel" id="step1">
     <h2>1. Open your exports</h2>
-    <label class="drop" id="drop"><input type="file" id="files" multiple accept=".zip,.csv,.json,.html,application/zip,text/csv,application/json,text/html"><b>Drop your export here</b>: the .zip, or the whole folder<br><span class="small">Zip or unzipped, HTML or JSON. Read on this device. Nothing is uploaded.</span></label>
+    <label class="drop" id="drop"><input type="file" id="files" multiple accept=".zip,.csv,.json,.html,application/zip,text/csv,application/json,text/html"><b>Drop your export here</b>: the .zip, or the whole folder<br><span class="small">Zip or unzipped, HTML or JSON. The file is read on this device. Once you connect bWalletX, we check the X account numbers in it to see who’s already here.</span></label>
     <p class="small" style="margin:10px 0 0;text-align:center"><button class="btn btn-ghost mini" type="button" id="pickDir">Choose a folder instead</button><input type="file" id="dir" webkitdirectory multiple hidden></p>
     <ul class="how">
       <li><span class="badge facebook">f</span> <b>Facebook</b><br><span class="small">Settings → Download your information → Connections → Friends, format JSON.</span></li>
@@ -58,7 +58,7 @@
     <p class="small err" id="makeErr" role="alert"></p>
     <ul class="list links" id="links"></ul>
     <p class="small">Rather post one link everywhere? Get your <a href="/flick-on" style="color:var(--gold)">FLICK ON link</a>.</p>
-    <p class="small">Each link only says your bWalletX identity, their name and where you know them from. Email addresses and phone numbers never leave this device: the Email and Text buttons open your own apps.</p>
+    <p class="small">Each link only says your bWalletX identity, their name and where you know them from. Making links sends us those friends’ names and networks, and we keep a name once that friend takes your invite. Email addresses and phone numbers are never sent to us: the Email and Text buttons open your own apps.</p>
   </section>
 </div>
 <script src="https://connect.bwalletx.com/v0.9/connect.js" crossorigin="anonymous"></script>
