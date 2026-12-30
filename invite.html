@@ -64,6 +64,8 @@
       : '…and left you ' + m.fmtSats(giftSats) + '. Connect bWalletX to claim it' + (gift.expiry ? ' by ' + m.fmtDate(gift.expiry) : '') + '.';
     if (giftSats) { meta.hidden = false; meta.textContent = (late ? '' : (gift.expiry ? m.warningForFriend(gift.expiry) : m.WARNING_LEGACY) + ' ') + 'Please don’t forward it.'; }
   }).catch(() => {}) : Promise.resolve();
+  // It's theirs now: nothing goes back to the sender, but the link is what finds it.
+  const kept = () => { const m = $('giftMeta'); m.hidden = false; m.textContent = 'Keep this link until it’s in your wallet.'; };
   async function claim(key, takingBack) {
     await giftReady;
     if (!giftMod || !gift) return;
@@ -73,7 +75,7 @@
     if (onlyMine) {
       if (giftSats) return;
       try { const r = await giftMod.claimGift(gift, key, { onlyMine }); line.textContent = 'In your bWalletX now: ' + giftMod.fmtSats(r.sats) + '.'; }
-      catch (e) { if (/wallet hasn/.test((e && e.message) || '')) line.textContent = e.message; }
+      catch (e) { if (/wallet hasn/.test((e && e.message) || '')) { line.textContent = e.message; kept(); } }
       return;
     }
     line.textContent = takingBack ? 'Taking your gift back… approve it in bWalletX.' : 'Claiming your gift… approve it in bWalletX.';
@@ -82,7 +84,10 @@
       line.textContent = (takingBack ? 'Back in your wallet: ' : 'In your bWalletX now: ') + giftMod.fmtSats(r.sats) + '.';
       history.replaceState(null, '', location.pathname);   // drop the secret from the address bar
       giftSats = 0; $('giftMeta').hidden = true;
-    } catch (e) { line.textContent = (e && e.message) || 'Could not claim the gift. Try again.'; }
+    } catch (e) {
+      line.textContent = (e && e.message) || 'Could not claim the gift. Try again.';
+      if (/wallet hasn/.test(line.textContent)) kept();
+    }
   }
   // Tell the friend who sent this that it was taken. If that fails, say so here, and offer another go.
   const ON = 'Bring your own friends next, or say hello on bChatX.';
