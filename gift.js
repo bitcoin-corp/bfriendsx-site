@@ -1,4 +1,4 @@
-// FLICK ON gift pots: a little BSV left in an invite link for the friend to claim when they join.
+// Gift pots: a little BSV left in an invite link for the friend to claim when they join.
 // The pot is a one-off key made in the sender's browser. The sender's bWalletX pays into it; the key rides in the
 // link's #fragment (browsers never send that to any server, ours included). Whoever opens the link and connects
 // bWalletX claims it: this page spends the pot to a BRC-29 "wallet payment" address for their identity key,
@@ -21,7 +21,7 @@ const WOC = 'https://api.whatsonchain.com/v1/bsv/main';
 const BRC29 = '3241645161d8';
 const FEE = 100;                       // sat/kB, the house rate (same as claims)
 export const CAP_USD = 20;             // the most any one pot may hold
-export const EXPIRY_DAYS = [1, 7, 30]; // offered on /flick-on
+export const EXPIRY_DAYS = [1, 7, 30]; // offered on /invite-link
 // The warning wherever a pot link is made, shared or opened. It says plainly that the take-back only works if nobody
 // has claimed the pot first. WARNING before a pot (and its expiry) exists; warningUntil(expiry) to the sender after.
 export const WARNING = 'Anyone with the link can claim it. After it expires, you can take it back, but only if nobody has claimed it first.';
@@ -111,8 +111,8 @@ export async function makeGift(sats, { senderKey, days = 7 } = {}) {
   const lockingScript = lockOf(key), lockHex = lockingScript.toHex();
   const w = await wallet();
   const r = await w.createAction({
-    description: 'FLICK ON gift',
-    outputs: [{ lockingScript: lockHex, satoshis: sats, outputDescription: 'FLICK ON gift pot' }],
+    description: 'bFriendsX gift',
+    outputs: [{ lockingScript: lockHex, satoshis: sats, outputDescription: 'bFriendsX gift pot' }],
     options: { randomizeOutputs: false },
   });
   if (!r?.txid) throw new Error('Your wallet did not make the payment.');
@@ -194,7 +194,7 @@ async function deliver(tx, pay, potPub) {
   await w.internalizeAction({
     tx: tx.toAtomicBEEF(),
     outputs: [{ outputIndex: 0, protocol: 'wallet payment', paymentRemittance: { derivationPrefix: pay.derivationPrefix, derivationSuffix: pay.derivationSuffix, senderIdentityKey: potPub } }],
-    description: 'FLICK ON gift',
+    description: 'bFriendsX gift',
   });
   return { sats: tx.outputs[0].satoshis, txid: tx.id('hex') };
 }
@@ -256,7 +256,7 @@ export async function reclaim(r, identityKey) {
   tx.inputs[0].sourceTransaction = fund;
   if (by === r.refundTxid) {                                            // broadcast before, but not yet in the wallet
     const w = await wallet();
-    await w.internalizeAction({ tx: tx.toAtomicBEEF(), outputs: [{ outputIndex: 0, protocol: 'wallet payment', paymentRemittance: { derivationPrefix: r.derivationPrefix, derivationSuffix: r.derivationSuffix, senderIdentityKey: r.pot } }], description: 'FLICK ON gift refund' });
+    await w.internalizeAction({ tx: tx.toAtomicBEEF(), outputs: [{ outputIndex: 0, protocol: 'wallet payment', paymentRemittance: { derivationPrefix: r.derivationPrefix, derivationSuffix: r.derivationSuffix, senderIdentityKey: r.pot } }], description: 'bFriendsX gift refund' });
     return { sats: tx.outputs[0].satoshis, txid: r.refundTxid };
   }
   return deliver(tx, r, r.pot);

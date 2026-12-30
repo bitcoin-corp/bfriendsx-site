@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>You’ve been flicked on · bFriendsX</title>
-<meta name="description" content="A friend is bringing you onto Bitcoin. Join bWalletX and get your gold b.">
-<meta property="og:title" content="You’ve been flicked on">
-<meta property="og:description" content="A friend is switching you on to Bitcoin. Same friends, and this time nobody can take them off you.">
-<meta property="og:image" content="https://bfriendsx.com/og-flick-on-v1.png">
+<title>You’re invited · bFriendsX</title>
+<meta name="description" content="A friend wants you to use the same money. Then you can pay each other from anywhere. It’s free to join.">
+<meta property="og:title" content="You’re invited.">
+<meta property="og:description" content="A friend wants you to use the same money. Then you can pay each other from anywhere. It’s free to join.">
+<meta property="og:image" content="https://bfriendsx.com/og-bfriendsx-v1.png">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:image" content="https://bfriendsx.com/og-flick-on-v1.png">
+<meta name="twitter:image" content="https://bfriendsx.com/og-bfriendsx-v1.png">
 <meta name="robots" content="noindex">
 <meta name="theme-color" content="#000000">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
@@ -17,7 +17,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/friends.css">
-<style>.center{text-align:center;max-width:560px;margin:0 auto}.center .lede{margin-left:auto;margin-right:auto}.ctas{display:flex;flex-wrap:wrap;gap:12px;justify-content:center;margin:0 0 18px}</style>
+<style>.center h1{overflow-wrap:anywhere}.center{text-align:center;max-width:560px;margin:0 auto}.center .lede{margin-left:auto;margin-right:auto}.ctas{display:flex;flex-wrap:wrap;gap:12px;justify-content:center;margin:0 0 18px}</style>
 </head>
 <body>
 <aside class="bwx-strip" aria-label="bWalletX"><a href="https://bwalletx.com"><svg viewBox="23 8 74 100" aria-hidden="true" focusable="false"><defs><linearGradient id="bwx-g" gradientUnits="userSpaceOnUse" x1="0" y1="12" x2="0" y2="105"><stop offset="0" stop-color="#FFE58A"/><stop offset=".55" stop-color="#FFD24D"/><stop offset="1" stop-color="#C98F00"/></linearGradient><mask id="bwx-m"><rect width="140" height="140" fill="#fff"/><circle cx="60" cy="72" r="15" fill="#000"/></mask></defs><g fill="url(#bwx-g)" mask="url(#bwx-m)"><polygon points="45,12 45,76 27,76 27,30"/><circle cx="60" cy="72" r="33"/></g></svg><span>Part of <b>bWalletX</b></span><span class="bwx-go" aria-hidden="true">&rarr;</span></a></aside>
@@ -25,8 +25,7 @@
   <header class="nav"><a class="brand" href="/" aria-label="bFriendsX home"><img src="/logo.svg" width="28" height="28" alt=""><span>bFriends<span>X</span></span></a></header>
   <main class="center" id="main">
     <div class="ring" id="ring"><span class="badge" id="badge">?</span></div>
-    <p class="eyebrow" style="font:600 13px 'Space Grotesk';letter-spacing:.18em;color:var(--gold);margin:0 0 6px">FLICK ON</p>
-    <h1 id="title">You’ve been flicked on.</h1>
+    <h1 id="title">You’re invited.</h1>
     <p class="lede" id="lede">Checking your invite…</p>
     <div class="ctas" id="ctas"><span data-bwx></span><a class="btn btn-ghost" href="https://bwalletx.com/get">Get bWalletX</a></div>
     <p id="giftLine" style="color:var(--gold);font:600 18px 'Space Grotesk';margin:0 0 6px" hidden></p>
@@ -41,9 +40,10 @@
 <script>
 (() => {
   const $ = (id) => document.getElementById(id);
-  const LABEL = { telegram: 'tg', x: 'X', facebook: 'f', instagram: 'ig', linkedin: 'in', tiktok: 'tt', youtube: 'yt' };
-  const NAME = { telegram: 'Telegram', x: 'X', facebook: 'Facebook', instagram: 'Instagram', linkedin: 'LinkedIn', tiktok: 'TikTok', youtube: 'YouTube' };
-  const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  // Friends saved without a real name ("A LinkedIn contact", "X user 123") aren't greeted by it.
+  const unnamed = (n) => !n || /^an? .*contact$|^x user\b/i.test(n);
+  // only what's true: on Bluesky anyone can type any name, and an X list has people who follow as well as people followed
+  const WHO = { bluesky: 'someone who found you on Bluesky', x: 'someone who knows you from X' };
   const short = (k) => k.slice(0, 6) + '…' + k.slice(-4);
   const t = location.pathname.split('/i/')[1] || '';
   let inv = null, done = false;
@@ -75,16 +75,27 @@
       giftSats = 0; $('giftMeta').hidden = true;
     } catch (e) { line.textContent = (e && e.message) || 'Could not claim the gift. Try again.'; }
   }
+  // Tell the friend who sent this that it was taken. If that fails, say so here, and offer another go.
+  const ON = 'Bring your own friends next, or say hello on bChatX.';
+  const record = async () => {
+    const said = $('lede');
+    const r = await fetch('/api/claims', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ t }) }).then(async (x) => ({ ok: x.ok, ...await x.json() })).catch(() => ({}));
+    $('again')?.remove();
+    if (r.ok) { said.textContent = ON; return; }
+    said.textContent = r.notYet ? r.error : 'You’re connected, but we couldn’t record that you took this invite, so your friend won’t see that you joined yet.';
+    const b = document.createElement('button'); b.className = 'btn btn-ghost'; b.type = 'button'; b.id = 'again'; b.textContent = 'Try again';
+    b.onclick = () => { b.disabled = true; b.textContent = 'Trying…'; record(); }; $('ctas').prepend(b);
+  };
   const gold = (key) => {
     if (done || !key) return; done = true;
     const r = $('ring'), b = $('badge');
     r.classList.add('flip');
-    if (inv && key !== inv.from) fetch('/api/claims', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ t }) }).catch(() => {});
+    if (inv && key !== inv.from) record();
     setTimeout(() => { b.className = 'badge b'; b.textContent = 'b'; }, 300);
-    $('title').textContent = 'You’re on.';
+    $('title').textContent = 'You’re in.';
     $('lede').textContent = inv && key === inv.from
-      ? (inv.network === 'link' ? 'This is your own FLICK ON link. Post it anywhere.' : 'This is your own invite link. Send it to ' + inv.name + '.')
-      : 'Your badge is gold now. Bring your own friends next, or say hello on bChatX.';
+      ? (inv.network === 'link' ? 'This is your own invite link. Post it anywhere.' : 'This is your own invite link. Send it to ' + (unnamed(inv.name) ? 'the friend it’s for' : inv.name) + '.')
+      : ON;
     $('ctas').innerHTML = '<a class="btn btn-gold" href="/friends">Bring your friends</a><a class="btn btn-ghost" href="https://bchatx.com">Open bChatX</a>';
     myKey = key;
     if (hasGift) {
@@ -100,17 +111,21 @@
   fetch('/api/invite?t=' + encodeURIComponent(t)).then((r) => r.json().then((j) => [r.ok, j])).then(([ok, j]) => {
     if (!ok) { $('lede').textContent = j.error || 'That invite link is broken.'; return; }
     inv = j;
-    const b = $('badge'), who = j.fromName ? esc(j.fromName) : 'A friend';
+    // Always our own b in the circle: another company's name up there would read as an invite from them.
+    const b = $('badge'); b.className = 'badge b'; b.textContent = 'b';
     if (j.network === 'link') {
-      b.className = 'badge'; b.style.cssText = 'border:3px solid var(--gold);color:var(--gold);background:none'; b.textContent = 'on';
-      $('title').textContent = j.fromName ? j.fromName + ' flicked you on.' : 'You’ve been flicked on.';
-      $('lede').innerHTML = who + ' is switching you on to Bitcoin. Connect bWalletX and your badge turns gold. Same friends, and this time nobody can take them off you.';
+      $('title').textContent = (j.fromName || 'A friend') + ' wants you to use the same money.';
+      $('lede').textContent = 'Then you can pay each other from anywhere. It’s free to join.';
     } else {
-      b.className = 'badge ' + j.network; b.textContent = LABEL[j.network] || '?';
-      $('title').textContent = j.name.split(' ')[0] + ', you’ve been flicked on.';
-      $('lede').innerHTML = who + ' you know from <b>' + (NAME[j.network] || j.network) + '</b> is switching you on to Bitcoin. Connect bWalletX and your badge turns gold. Same friends, and this time nobody can take them off you.';
+      const who = j.fromName || WHO[j.network] || 'a friend';
+      const first = unnamed(j.name) ? '' : j.name.split(' ')[0];
+      $('title').textContent = (first ? first + ', ' + who : who[0].toUpperCase() + who.slice(1)) + ' wants you to use the same money.';
+      $('lede').textContent = 'Then you can pay each other from anywhere. It’s free to join.';
     }
-    $('from').textContent = 'Invite from bWalletX identity ' + short(j.from) + '.';
+    const from = 'Invite from bWalletX identity ' + short(j.from) + '.';
+    $('from').textContent = from;
+    // where the sender's list came from, in words
+    if (j.network !== 'link') import('/networks.js').then((m) => { const n = j.network === 'phone' ? 'phone contacts' : m.NAME[j.network] && m.NAME[j.network] + ' list'; if (n) $('from').textContent = 'Sent from someone’s ' + n + '. ' + from; }).catch(() => {});
     fetch('/api/bwalletx/session', { credentials: 'same-origin' }).then((r) => r.json()).then((s) => gold(s.identityKey)).catch(() => {});
   }).catch(() => { $('lede').textContent = "Couldn't check that invite. Try again."; });
   document.addEventListener('bfriendsx-wallet', (e) => gold(e.detail.identityKey));

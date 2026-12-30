@@ -1,14 +1,14 @@
-// Invite links for friends imported from another network, and your one FLICK ON link for everyone else.
-//   POST /api/invite { friends: [{ name, network }] }  (signed in)  -> { links: [{ name, network, url }] }
+// Invite links for friends imported from another network, and your one invite link for everyone else.
+//   POST /api/invite { friends: [{ name, network }] }  (signed in)  -> { from, links: [{ name, network, url }] }
 //   POST /api/invite { general: true, from: "Richard" } (signed in) -> { url }   one link to post anywhere
 //   GET  /api/invite?t=<token>                                      -> { from, name, network, at }
-// No database: each link carries its invite sealed (AES-256-GCM) so it can't be read or forged. Only a name and
-// a network go in. Emails and other contact details stay in the inviter's browser and are never sent here.
+// No database: each link carries its invite sealed (AES-256-GCM) so it can't be read or forged. Only a name,
+// a network and the time go in. Emails and numbers aren't asked for, and a name that looks like one is replaced.
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
 import { privateName } from '../lib/flick/private-name.js';
 import { ORIGIN, body, originOk, secret, readSession } from './bwalletx/_auth.js';
 
-const NETWORKS = new Set(['x', 'facebook', 'instagram', 'linkedin', 'tiktok', 'youtube', 'telegram']);
+const NETWORKS = new Set(['x', 'facebook', 'instagram', 'linkedin', 'tiktok', 'youtube', 'telegram', 'phone', 'bluesky']);
 const MAX = 500;
 const key = (s) => createHash('sha256').update('bfriendsx invite\n' + s).digest();
 export const seal = (s, d) => {
@@ -24,7 +24,7 @@ export const open = (s, t) => {
     return JSON.parse(Buffer.concat([d.update(b.subarray(28)), d.final()]).toString('utf8'));
   } catch { return null; }
 };
-const clean = (v) => String(v ?? '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 80);
+const clean = (v, most = 80) => String(v ?? '').slice(0, 1000).replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, most);
 
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
@@ -50,9 +50,9 @@ export default async function handler(req, res) {
   if (list.length > MAX) return res.status(400).json({ error: `Up to ${MAX} invites at a time.` });
   const t = Date.now();
   const links = list.flatMap((f) => {
-    const network = clean(f?.network).toLowerCase(), name = privateName(clean(f?.name), network);
+    const network = clean(f?.network).toLowerCase(), name = privateName(clean(f?.name, 200), network).slice(0, 80).trim(); // checked before it's cut to fit; the page cuts it the same way
     if (!name || !NETWORKS.has(network)) return [];
     return [{ name, network, url: `${ORIGIN}/i/${seal(s, { f: me.sub, n: name, w: network, t })}` }];
   });
-  return res.status(200).json({ links });
+  return res.status(200).json({ from: me.sub, links }); // whose they are: the page may have changed wallet meanwhile
 }

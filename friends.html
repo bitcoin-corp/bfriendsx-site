@@ -3,64 +3,72 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Bring your friends · bFriendsX</title>
-<meta name="description" content="Open your Facebook, Instagram, LinkedIn or X export, pick who to bring, and send each of them a link. The file is read on your device.">
+<title>Your friends · bFriendsX</title>
+<meta name="description" content="See your friends from your phone contacts, Facebook, Instagram, LinkedIn, Telegram and X in one list, and send each of them an invite. Your files are read on your device.">
 <meta name="theme-color" content="#000000">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/friends.css">
+<link rel="stylesheet" href="/friends-list.css">
 </head>
-<body>
+<body class="fl new icons">
 <aside class="bwx-strip" aria-label="bWalletX"><a href="https://bwalletx.com"><svg viewBox="23 8 74 100" aria-hidden="true" focusable="false"><defs><linearGradient id="bwx-g" gradientUnits="userSpaceOnUse" x1="0" y1="12" x2="0" y2="105"><stop offset="0" stop-color="#FFE58A"/><stop offset=".55" stop-color="#FFD24D"/><stop offset="1" stop-color="#C98F00"/></linearGradient><mask id="bwx-m"><rect width="140" height="140" fill="#fff"/><circle cx="60" cy="72" r="15" fill="#000"/></mask></defs><g fill="url(#bwx-g)" mask="url(#bwx-m)"><polygon points="45,12 45,76 27,76 27,30"/><circle cx="60" cy="72" r="33"/></g></svg><span>Part of <b>bWalletX</b></span><span class="bwx-go" aria-hidden="true">&rarr;</span></a></aside>
-<div class="wrap">
-  <header class="nav"><a class="brand" href="/" aria-label="bFriendsX home"><img src="/logo.svg" width="28" height="28" alt=""><span>bFriends<span>X</span></span></a><span data-bwx></span></header>
-  <h1>Bring your friends.</h1>
-  <p class="small" id="onb" style="color:var(--gold)"></p>
-  <p class="lede">Open the data export from each network you use. You pick who to bring, and each person gets their own link. When they join bWalletX their badge turns into a gold&nbsp;b.</p>
-
-  <section class="panel" id="step1">
-    <h2>1. Open your exports</h2>
-    <label class="drop" id="drop"><input type="file" id="files" multiple accept=".zip,.csv,.json,.html,application/zip,text/csv,application/json,text/html"><b>Drop your export here</b>: the .zip, or the whole folder<br><span class="small">Zip or unzipped, HTML or JSON. The file is read on this device. Once you connect bWalletX, we check the X account numbers in it to see who’s already here.</span></label>
-    <p class="small" style="margin:10px 0 0;text-align:center"><button class="btn btn-ghost mini" type="button" id="pickDir">Choose a folder instead</button><input type="file" id="dir" webkitdirectory multiple hidden></p>
-    <ul class="how">
-      <li><span class="badge facebook">f</span> <b>Facebook</b><br><span class="small">Settings → Download your information → Connections → Friends, format JSON.</span></li>
-      <li><span class="badge instagram">ig</span> <b>Instagram</b><br><span class="small">Accounts Centre → Download your information → Followers and following. HTML or JSON.</span></li>
-      <li><span class="badge linkedin">in</span> <b>LinkedIn</b><br><span class="small">Settings → Data privacy → Get a copy of your data → Connections.</span></li>
-      <li><span class="badge telegram">tg</span> <b>Telegram</b><br><span class="small">Telegram Desktop → Settings → Advanced → Export Telegram data. Tick contacts and chats. HTML or JSON both work: drop the DataExport folder.</span></li>
-      <li><span class="badge x">X</span> <b>X</b><br><span class="small">Settings → Your account → Download an archive. X gives account numbers only, so names show later.</span></li>
-    </ul>
-    <p class="small err" id="readErr" role="alert"></p>
-    <p class="small">Want friends to find <em>you</em>? <a href="/link/x" style="color:var(--blue)">Link your X handle to your bWalletX</a>.</p>
-  </section>
-
-  <section class="panel hidden" id="step2">
-    <h2>2. Pick who to bring</h2>
-    <p class="small" id="summary"></p>
-    <p class="small" id="onbX" style="color:var(--gold)"></p>
-    <div class="bar"><input type="search" id="q" placeholder="Search names" aria-label="Search names"><div class="chips" id="nets"></div></div>
-    <div class="bar"><button class="btn btn-ghost mini" id="all" type="button">Select all shown</button><button class="btn btn-ghost mini" id="none" type="button">Clear</button><span class="small" id="picked">0 picked</span></div>
-    <ul class="list" id="list"></ul>
-    <p class="small" id="dupes"></p>
-  </section>
-
-  <section class="panel hidden" id="groupsPanel">
-    <h2>Your group chats</h2>
-    <p class="small">Bring a whole group across: pick its members, then make their invite links below.</p>
-    <ul class="list groups" id="groups"></ul>
-  </section>
-
-  <section class="panel hidden" id="step3">
-    <h2>3. Send the links</h2>
-    <p class="small" id="needWallet">Connect bWalletX first, so your friends know the invites are from you.</p>
-    <div class="bar"><button class="btn btn-blue" id="make" type="button" disabled>Make invite links</button><button class="btn btn-ghost mini hidden" id="copyAll" type="button">Copy all</button></div>
-    <p class="small err" id="makeErr" role="alert"></p>
-    <ul class="list links" id="links"></ul>
-    <p class="small">Rather post one link everywhere? Get your <a href="/flick-on" style="color:var(--gold)">FLICK ON link</a>.</p>
-    <p class="small">Each link only says your bWalletX identity, their name and where you know them from. Making links sends us those friends’ names and networks, and we keep a name once that friend takes your invite. Email addresses and phone numbers are never sent to us: the Email and Text buttons open your own apps.</p>
-  </section>
+<header class="top"><a class="brand" href="/" aria-label="bFriendsX home"><svg viewBox="26 10 68 97" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M45 12V42.6A33 33 0 1 1 27 72V30ZM60 57a15 15 0 1 0 0 30a15 15 0 0 0 0-30Z"/></svg><span>Friends<span>X</span></span></a><label class="find"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13ZM15.5 15.5 21 21"/></svg><input type="search" id="q" placeholder="Search your friends" aria-label="Search your friends"></label><span data-bwx></span></header>
+<div class="cols">
+  <aside class="side"><h1>Friends</h1><nav aria-label="Your friends"><button type="button" data-view="all"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM1 21v-2a7 7 0 0 1 14 0v2M16 3.5a4 4 0 0 1 0 7M18 13.5a7 7 0 0 1 5 6.5v1"/></svg><span>All friends</span><i id="n-all"></i></button><button type="button" data-view="here"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg><span>Already here</span><i id="n-here"></i></button><button type="button" data-view="invited"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11 21 3l-7 18-3-7Z"/></svg><span>Invites</span><i id="n-invited"></i></button><button type="button" data-view="groups"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H11l-5 4v-4H4Z"/></svg><span>Group chats</span><i id="n-groups"></i></button><button type="button" data-view="bring"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Bring more friends</span><i id="n-bring"></i></button></nav>
+    <h2 id="netsH" class="hidden">Where you know them</h2><div id="nets"></div>
+    <p class="safe"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 11h12v10H6ZM8.5 11V7.5a3.500 3.500 0 0 1 7 0V11"/></svg><span>We never message your friends. You send every invite yourself.</span></p></aside>
+  <main class="main">
+    <p class="note" id="onb" style="color:var(--gold)"></p><p class="note" id="onbX" style="color:var(--gold)"></p>
+    <p class="err" id="readErr" role="alert"></p>
+    <div id="list"></div>
+    <section id="bring">
+      <h1 id="startH">Your friends list starts here</h1><h2 id="bringH">Bring more friends</h2>
+      <p id="otherTab" role="status" hidden><b>Your list is in your other tab.</b> Go back to that one to carry on. A list opened here would be a new one.</p>
+      <section class="big" aria-labelledby="phoneH">
+        <svg class="book" aria-hidden="true" viewBox="0 0 64 64"><rect x="12" y="6" width="42" height="52" rx="8" fill="#7ee0a5"/><path d="M12 18H7M12 32H7M12 46H7" stroke="#7ee0a5" stroke-width="5" stroke-linecap="round"/><circle cx="33" cy="25" r="8" fill="#0d1014"/><path d="M19 46a14 12 0 0 1 28 0Z" fill="#0d1014"/></svg>
+        <div>
+          <h2 id="phoneH">Your phone contacts</h2>
+          <p class="why">The people you really know. Their numbers and emails stay on this device.</p>
+          <button class="btn btn-blue go hidden" type="button" id="pickPhone">Choose from my contacts</button>
+          <p class="small hidden" id="pickP">Your phone asks who to share, and this page gets only the people you choose.</p>
+          <button class="btn btn-blue go" type="button" id="cardFile" data-file="contacts">Choose a contacts file</button>
+          <div id="steps"></div>
+          <button type="button" class="link" id="waysGo" aria-expanded="false" aria-controls="ways">My contacts are somewhere else</button>
+          <div id="ways" hidden>
+            <div data-way="iphone"><h3>On an iPhone</h3><ol><li>Open <b>Contacts</b>, tap <b>Lists</b></li><li>Touch and hold a list, tap <b>Export</b>, then <b>Done</b></li><li>Save the file, then come back here</li></ol></div>
+            <div data-way="android"><h3>On an Android phone</h3><ol><li>Open <b>Contacts</b>, tap <b>Fix &amp; manage</b></li><li>Tap <b>Export to file</b></li><li>Save the file, then come back here</li></ol></div>
+            <div data-way="computer"><h3>On a computer</h3><ol><li>Open <b>contacts.google.com</b> or <b>icloud.com/contacts</b></li><li>Google: tick one, then <b>All</b> → <b>More actions</b> → <b>Export</b> → <b>vCard</b>.<br>iCloud: select all → <b>Export vCard</b>.</li><li>Choose the file here, or drop it anywhere on this page</li></ol></div>
+            <button class="btn btn-ghost hidden" type="button" id="waysFile" data-file="contacts">Choose my contacts file</button>
+          </div>
+        </div>
+      </section>
+      <h2 id="orH">Or bring them from</h2>
+      <div class="tiles" id="tiles">
+        <button type="button" class="tile" data-tile="facebook" aria-expanded="false" aria-controls="t-facebook">Facebook</button>
+        <div class="open" id="t-facebook" hidden><p>Settings → Download your information → Connections → Friends, format JSON.</p><div><button class="btn btn-blue" type="button" data-file="any">Choose my Facebook file</button></div><p class="small">Then choose the file here, or drop it anywhere on this page. It’s read on this device.</p></div>
+        <button type="button" class="tile" data-tile="instagram" aria-expanded="false" aria-controls="t-instagram">Instagram</button>
+        <div class="open" id="t-instagram" hidden><p>Accounts Centre → Download your information → Followers and following. HTML or JSON.</p><div><button class="btn btn-blue" type="button" data-file="any">Choose my Instagram file</button></div><p class="small">Then choose the file here, or drop it anywhere on this page. It’s read on this device.</p></div>
+        <button type="button" class="tile" data-tile="linkedin" aria-expanded="false" aria-controls="t-linkedin">LinkedIn</button>
+        <div class="open" id="t-linkedin" hidden><p>Settings → Data privacy → Get a copy of your data → Connections.</p><div><button class="btn btn-blue" type="button" data-file="any">Choose my LinkedIn file</button></div><p class="small">Then choose the file here, or drop it anywhere on this page. It’s read on this device.</p></div>
+        <button type="button" class="tile" data-tile="telegram" aria-expanded="false" aria-controls="t-telegram">Telegram</button>
+        <div class="open" id="t-telegram" hidden><p>Telegram Desktop → Settings → Advanced → Export Telegram data. Tick contacts and chats. HTML or JSON both work: choose the DataExport folder.</p><div><button class="btn btn-blue" type="button" data-file="any">Choose my Telegram file</button><button class="btn btn-ghost" type="button" data-file="dir">Choose a folder</button></div><p class="small">Then choose the file here, or drop it anywhere on this page. It’s read on this device.</p></div>
+        <button type="button" class="tile" data-tile="x" aria-expanded="false" aria-controls="t-x">X</button>
+        <div class="open" id="t-x" hidden><p>Settings → Your account → Download an archive. X gives account numbers only, so names show later.</p><div><button class="btn btn-blue" type="button" data-file="any">Choose my X file</button></div><p class="small">Then choose the file here, or drop it anywhere on this page. It’s read on this device. Once you connect bWalletX, we check the X account numbers in it to see who’s already here.</p></div>
+      </div>
+      <input type="file" id="files" multiple hidden><input type="file" id="dir" webkitdirectory multiple hidden>
+      <p class="note">Nobody is messaged. You pick who to invite, and you send it yourself. Your list isn’t saved: when you close this page, it’s gone.</p>
+      <p class="small">Want friends to find <em>you</em>? <a href="/link/x" style="color:var(--blue)">Link your X handle to your bWalletX</a>.</p>
+      <p class="small">Rather post one link everywhere? <a href="/invite-link" style="color:var(--blue)">Get your own link</a>.</p>
+      <p class="small">Each link only says your bWalletX identity, their name, where you know them from and when it was made. Making invites sends us those friends’ names and networks, and we keep a name once that friend takes your invite. We don’t ask for email addresses or phone numbers, and your friends’ stay on this device. If a name looks like one, we’re sent “A phone contact” instead, or the same for another network. This can miss a short number or one written in words, so check the names before you invite. The Email and Text buttons open your own apps. If you open an X archive, we check the X account numbers in it once you connect bWalletX, to see who’s already here.</p>
+    </section>
+  </main>
 </div>
+<div class="foot hidden" id="foot"><span id="picked"></span><button class="btn btn-ghost" type="button" id="all">Pick all shown</button><button class="btn btn-ghost" type="button" id="none">Cancel</button><button class="btn btn-blue" type="button" id="make">Make invites</button></div>
+<dialog id="connectFirst" aria-labelledby="cfH"><h2 id="cfH">Connect bWalletX first?</h2><p>On a phone, connecting can bring you back in a new tab. A list you’d already opened would still be in this one. Connect now, and your list and your invites stay together.</p><button class="btn btn-blue" type="button" id="connectGo">Connect bWalletX</button><button class="btn btn-ghost" type="button" id="connectNot">Carry on without it</button></dialog>
+<p class="say" id="say" role="status"></p>
 <script src="https://connect.bwalletx.com/v0.9/connect.js" crossorigin="anonymous"></script>
 <script src="/connect-backup.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" integrity="sha384-+mbV2IY1Zk/X1p/nWllGySJSUN8uMs+gUAN10Or95UBH0fpj6GfKgPmgC5EXieXG" crossorigin="anonymous"></script>
