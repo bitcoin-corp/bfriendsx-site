@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>FLICK ON · bFriendsX</title>
-<meta name="description" content="Flick your friends on: one link to post anywhere. Everyone who joins through it turns gold, and lands in your friends.">
-<link rel="canonical" href="https://bfriendsx.com/flick-on">
-<meta property="og:title" content="FLICK ON">
-<meta property="og:description" content="Flick off the old apps. Flick on your friends.">
-<meta property="og:image" content="https://bfriendsx.com/og-flick-on-v1.png">
+<title>Your invite link · bFriendsX</title>
+<meta name="description" content="One link for all your friends. Post it anywhere, and your friends page counts everyone who joins through it.">
+<link rel="canonical" href="https://bfriendsx.com/invite-link">
+<meta property="og:title" content="One link for all your friends">
+<meta property="og:description" content="Post it anywhere and bring your people with you.">
+<meta property="og:image" content="https://bfriendsx.com/og-bfriendsx-v1.png">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:image" content="https://bfriendsx.com/og-flick-on-v1.png">
+<meta name="twitter:image" content="https://bfriendsx.com/og-bfriendsx-v1.png">
 <meta name="theme-color" content="#000000">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -20,11 +20,6 @@
 <style>
 .hero{text-align:center;max-width:640px;margin:0 auto;padding:12px 0 8px}
 .hero .lede{margin-left:auto;margin-right:auto}
-.switch{width:120px;height:64px;border-radius:999px;border:2px solid var(--gold);margin:18px auto 8px;position:relative;cursor:pointer;background:#000;transition:background .3s}
-.switch::after{content:'';position:absolute;top:6px;left:6px;width:48px;height:48px;border-radius:50%;background:#333;transition:transform .35s cubic-bezier(.2,.8,.2,1),background .3s}
-.switch.on{background:rgba(255,210,77,.12)}.switch.on::after{transform:translateX(56px);background:linear-gradient(180deg,#ffe58a,#ffd24d 55%,#c98f00)}
-@media (prefers-reduced-motion:reduce){.switch,.switch::after{transition:none}}
-.eyebrow{font:600 13px 'Space Grotesk';letter-spacing:.18em;color:var(--gold);margin:0}
 .linkbox{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .linkbox code{flex:1 1 220px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:#000;border:1px solid var(--line);border-radius:12px;padding:12px;font-size:13px;color:#d8d3c5}
 .qr{background:#fff;border-radius:12px;padding:10px;width:max-content;margin:14px auto 0}
@@ -45,10 +40,8 @@
 <div class="wrap">
   <header class="nav"><a class="brand" href="/" aria-label="bFriendsX home"><img src="/logo.svg" width="28" height="28" alt=""><span>bFriends<span>X</span></span></a><span data-bwx></span></header>
   <section class="hero">
-    <p class="eyebrow">FLICK ON</p>
-    <h1>Flick your friends on.</h1>
-    <div class="switch" id="sw" role="img" aria-label="A switch flicking on"></div>
-    <p class="lede">You flicked off the old apps. Now switch your people on. One link, posted anywhere: everyone who joins through it turns gold and lands in your friends.</p>
+    <h1>One link for all your friends.</h1>
+    <p class="lede">Post it anywhere. Your friends page counts everyone who joins through it.</p>
   </section>
 
   <section class="panel" id="need">
@@ -58,8 +51,8 @@
   </section>
 
   <section class="panel hidden" id="mine">
-    <h2>Your FLICK ON link</h2>
-    <div class="field"><input id="from" maxlength="40" placeholder="Your first name (so friends see who it's from)" aria-label="Your first name"><button class="btn btn-gold" id="make" type="button">Make my link</button></div>
+    <h2>Your invite link</h2>
+    <div class="field"><input id="from" maxlength="40" placeholder="Your first name (so friends see who it's from)" aria-label="Your first name"><button class="btn btn-gold" id="make" type="button">Get my invite link</button></div>
     <div class="field"><label class="small" for="gift" style="margin-right:6px">Leave a gift in it</label>
       <select id="gift">
         <option value="0">No gift</option><option value="1000">1,000 sats (test)</option><option value="10000">10,000 sats</option><option value="100000">0.001 BSV</option><option value="1000000">0.01 BSV</option>
@@ -99,16 +92,14 @@
 <script>
 (() => {
   const $ = (id) => document.getElementById(id);
-  setTimeout(() => $('sw').classList.add('on'), 400);
-  $('sw').onclick = () => $('sw').classList.toggle('on');
   let me = null;
-  try { $('from').value = localStorage.getItem('flickon-from') || ''; } catch {}
+  try { $('from').value = localStorage.getItem('invite-from') || localStorage.getItem('flickon-from') || ''; } catch {}
   const setMe = (k) => {
     me = k || null;
     $('need').classList.toggle('hidden', !!me); $('mine').classList.toggle('hidden', !me);
     if (me) { priceOptions().catch(() => {}); drawPots().catch(() => {}); }
     if (me) fetch('/api/claims', { credentials: 'same-origin' }).then((r) => r.ok ? r.json() : { claims: [] }).then((j) => {
-      const n = j.claims.length; $('onb').textContent = n ? n.toLocaleString() + (n === 1 ? ' friend has' : ' friends have') + ' flicked on through you.' : '';
+      const n = j.claims.length; $('onb').textContent = n ? n.toLocaleString() + (n === 1 ? ' friend has' : ' friends have') + ' joined through you.' : '';
     }).catch(() => {});
   };
   document.addEventListener('bfriendsx-wallet', (e) => setMe(e.detail.identityKey));
@@ -176,11 +167,11 @@
   $('make').onclick = async () => {
     $('err').textContent = '';
     const from = $('from').value.trim();
-    try { localStorage.setItem('flickon-from', from); } catch {}
+    try { localStorage.setItem('invite-from', from); localStorage.removeItem('flickon-from'); } catch {}
     const r = await fetch('/api/invite', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ general: true, from }) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) { $('err').textContent = j.error || 'That didn’t work. Try again.'; return; }
-    let url = j.url, text = 'I’ve flicked off the old apps. Come and flick on with me:';
+    let url = j.url, text = 'Come and use the same money as me, so we can pay each other from anywhere:';
     const sats = +$('gift').value;
     $('giftOut').classList.add('hidden');
     if (sats) {
@@ -191,10 +182,10 @@
         // No answer in time from bWalletX (connect 0.9.0: NO_ANSWER_MAYBE_SENT, or the wallet frame's timeout): it may still have paid.
         const maybe = e && (e.code === 'NO_ANSWER_MAYBE_SENT' || e.maybeSent || /timed out/i.test(e.message || ''));
         $('err').textContent = maybe ? 'No answer from bWalletX. It may still have paid: check bWalletX before you try again.' : 'No gift was made: ' + ((e && e.message) || 'the wallet said no.');
-        $('make').disabled = false; $('make').textContent = 'Make my link'; return;
+        $('make').disabled = false; $('make').textContent = 'Get my invite link'; return;
       }
       url += '#' + made.fragment;
-      text = 'I’ve flicked off the old apps, and left you a gift. Come and flick on. ' + (made.expiry ? G.warningForFriend(made.expiry) : G.WARNING_LEGACY) + ' Please don’t forward it:';
+      text = 'Come and use the same money as me. I’ve left you a gift. ' + (made.expiry ? G.warningForFriend(made.expiry) : G.WARNING_LEGACY) + ' Please don’t forward it:';
       $('warnUntil').textContent = made.expiry ? G.warningUntil(made.expiry) : G.WARNING_LEGACY;
       const kept = made.refund && G.saveRefund(made.refund);
       $('giftOutTxt').textContent = 'Send it to one person, privately. '
@@ -215,7 +206,7 @@
       $('toWa').href = 'https://wa.me/?text=' + encodeURIComponent(text + ' ' + url);
       $('toTg').href = 'https://t.me/share/url?url=' + encodeURIComponent(url) + '&text=' + encodeURIComponent(text);
     }
-    if (navigator.share) { $('share').classList.remove('hidden'); $('share').onclick = () => navigator.share({ title: 'FLICK ON', text, url }).catch(() => {}); }
+    if (navigator.share) { $('share').classList.remove('hidden'); $('share').onclick = () => navigator.share({ title: 'My invite link', text, url }).catch(() => {}); }
     $('copy').onclick = async () => { await navigator.clipboard?.writeText(url); $('copy').textContent = 'Copied'; };
     if (window.qrcode) { const q = qrcode(0, 'M'); q.addData(url); q.make(); $('qr').innerHTML = q.createSvgTag({ cellSize: 3, margin: 0 }); }
   };

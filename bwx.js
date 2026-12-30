@@ -126,6 +126,7 @@
     // Tell the bWalletX extension this site disconnected, so it stops wearing the site's theme.
     try { window.postMessage({ type: 'bwallet:disconnect' }, location.origin); } catch {}
     key = null; handle = null; draw();
+    document.dispatchEvent(new CustomEvent('bfriendsx-wallet-off'));
   }
   // After a reload the session cookie says who you are, but bWalletX only wears this site's theme once the page has
   // talked to it. With an extension or in-app wallet, quietly ask for the identity key again (never pairs).

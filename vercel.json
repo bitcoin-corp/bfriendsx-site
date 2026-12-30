@@ -18,6 +18,11 @@
       "permanent": false
     },
     {
+      "source": "/flick-on",
+      "destination": "/invite-link",
+      "permanent": true
+    },
+    {
       "source": "/flick-off",
       "destination": "https://bmintx.com/flick-off",
       "permanent": false
