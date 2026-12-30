@@ -63,10 +63,20 @@ export const usdOf = (sats, rate) => (sats / 1e8) * rate;
 // ── making a pot ─────────────────────────────────────────────────────────────────────────────────────────────────
 const lockOf = (key) => new P2PKH().lock(key.toAddress());
 /** A BRC-29 "wallet payment" output for `identityKey`, paid from `fromKey` (the pot). */
-function paymentTo(identityKey, fromKey) {
-  const derivationPrefix = Utils.toBase64(Random(10)), derivationSuffix = Utils.toBase64(Random(10));
+function paymentTo(identityKey, fromKey, d) {
+  const { derivationPrefix, derivationSuffix } = d || { derivationPrefix: Utils.toBase64(Random(10)), derivationSuffix: Utils.toBase64(Random(10)) };
   const child = PublicKey.fromString(identityKey).deriveChild(fromKey, `2-${BRC29}-${derivationPrefix} ${derivationSuffix}`);
   return { lockingScript: new P2PKH().lock(child.toAddress()), derivationPrefix, derivationSuffix };
+}
+
+/**
+ * A claim's derivation, worked out from the link and the claimer, never random. The wallet can't find the money without it, so
+ * it must not live only in this tab: opening the same link again with the same wallet always works it out again.
+ */
+async function claimDerivation(g, identityKey) {
+  const k = await crypto.subtle.importKey('raw', new Uint8Array(g.key.toArray('be', 32)), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const part = async (n) => Utils.toBase64([...new Uint8Array(await crypto.subtle.sign('HMAC', k, new TextEncoder().encode(`bfriendsx gift ${n} ${g.txid} ${identityKey}`)))].slice(0, 10));
+  return { derivationPrefix: await part('prefix'), derivationSuffix: await part('suffix') };
 }
 
 /** Which output of the funding tx is the pot: from the wallet's own AtomicBEEF, else from WhatsOnChain. */
@@ -141,75 +151,122 @@ export const expired = (expiry) => !!expiry && Date.now() / 1000 >= expiry;
 // ── reading the chain ────────────────────────────────────────────────────────────────────────────────────────────
 // WhatsOnChain serves BEEF only for CONFIRMED txs. A fresh gift isn't confirmed for ~10 minutes, so build it from the
 // raw tx plus its parents (recursively, until a confirmed ancestor with a proof). WoC allows ~3 requests a second.
-const get = async (u) => {
+// A 429 from it has no CORS header, so the browser reports it as a failed fetch: no answer is never an answer.
+const nap = (ms) => new Promise((res) => setTimeout(res, ms));
+const get = async (u, { missingOk = false } = {}) => {
   for (let t = 0; t < 6; t++) {
     const r = await fetch(u).catch(() => null);
+    if (missingOk && r && r.status === 404) return '';
     const x = r && r.ok ? (await r.text()).trim().replace(/"/g, '') : '';
     if (x) return x;
-    await new Promise((res) => setTimeout(res, 700 * (t + 1)));
+    await nap(700 * (t + 1));
   }
   throw new Error('Could not reach WhatsOnChain. Try again in a minute.');
 };
 async function hydrate(txid, depth = 0) {
-  const b = await get(`${WOC}/tx/${txid}/beef`).catch(() => '');
+  const b = await get(`${WOC}/tx/${txid}/beef`, { missingOk: true }).catch(() => '');
   if (/^[0-9a-f]{20,}$/i.test(b)) return Transaction.fromHexBEEF(b);
   if (depth > 30) throw new Error('This gift is waiting on too many unconfirmed payments. Try again after the next block.');
   const tx = Transaction.fromHex(await get(`${WOC}/tx/${txid}/hex`));
   for (const inp of tx.inputs) { await new Promise((r) => setTimeout(r, 350)); inp.sourceTransaction = await hydrate(inp.sourceTXID, depth + 1); }
   return tx;
 }
-/** Who spent txid:vout, or null if unspent. */
+/** Who spent txid:vout, or null if unspent. Throws when WhatsOnChain doesn't say. */
 async function spentBy(txid, vout) {
-  const s = await fetch(`${WOC}/tx/${txid}/${vout}/spent`).catch(() => null);
-  if (!s) throw new Error('Could not reach WhatsOnChain. Try again in a minute.');
-  if (s.status === 404) return null;
-  const t = s.ok ? (await s.text()).trim() : '';
-  if (t.length <= 2) return null;                                      // 404 / empty = unspent
-  try { return JSON.parse(t).txid || 'spent'; } catch { return 'spent'; }
+  for (let t = 0; t < 5; t++) {
+    const s = await fetch(`${WOC}/tx/${txid}/${vout}/spent`).catch(() => null);
+    if (s && s.status === 404) return null;
+    if (s && s.ok) {
+      const x = (await s.text()).trim();
+      if (x.length <= 2) return null;                                  // empty = unspent
+      try { return JSON.parse(x).txid || 'spent'; } catch { return 'spent'; }
+    }
+    await nap(700 * (t + 1));
+  }
+  throw new Error('Could not reach WhatsOnChain. Try again in a minute.');
+}
+/** Does the network have this transaction? true, false, or null when WhatsOnChain doesn't say. */
+async function onNetwork(txid) {
+  for (let t = 0; t < 4; t++) {
+    const r = await fetch(`${WOC}/tx/hash/${txid}`).catch(() => null);
+    if (r && r.ok) return true;
+    if (r && r.status === 404) return false;
+    await nap(700 * (t + 1));
+  }
+  return null;
 }
 
-/** What's left in the pot: unspent outputs of the funding tx locked to the pot key. */
+/** What's left in the pot: unspent outputs of the funding tx locked to the pot key, and who spent the others. */
 export async function potOf(g) {
   const tx = await hydrate(g.txid);
   const lock = lockOf(g.key).toHex();
-  const outs = [];
+  const outs = [], spenders = [];
   for (let i = 0; i < tx.outputs.length; i++) {
     if (tx.outputs[i].lockingScript.toHex() !== lock) continue;
-    if (!(await spentBy(g.txid, i).catch(() => null))) outs.push(i);
+    const by = await spentBy(g.txid, i);
+    if (!by) outs.push(i); else if (/^[0-9a-f]{64}$/.test(by) && !spenders.includes(by)) spenders.push(by);
   }
-  return { tx, outs, sats: outs.reduce((a, i) => a + tx.outputs[i].satoshis, 0) };
+  return { tx, outs, spenders, sats: outs.reduce((a, i) => a + tx.outputs[i].satoshis, 0) };
 }
 
 // ── spending a pot ───────────────────────────────────────────────────────────────────────────────────────────────
-/** Broadcast first (the money is then theirs even if the tab closes), then give it to the connected wallet. */
-async function deliver(tx, pay, potPub) {
-  const b = await fetch(`${WOC}/tx/raw`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ txhex: tx.toHex() }) });
-  if (!b.ok) {
-    const t = await b.text();
-    if (/non-final|non_final|locktime/i.test(t)) throw new Error('The network’s clock hasn’t reached the expiry yet. Try again in an hour.');
-    if (/spent|conflict|missing/i.test(t)) throw new Error('This gift has already been claimed.');
-    throw new Error('The network did not accept it. Try again in a minute.');
+/**
+ * Send it, and don't call it failed unless the network says so. A lost or blocked answer is not a refusal, and nor is a refusal of
+ * something the network already has. Sending the same transaction twice is harmless.
+ */
+async function send(tx) {
+  const txid = tx.id('hex'), body = JSON.stringify({ txhex: tx.toHex() });
+  for (let t = 0; t < 5; t++) {
+    const b = await fetch(`${WOC}/tx/raw`, { method: 'POST', headers: { 'content-type': 'application/json' }, body }).catch(() => null);
+    if (b && b.ok) return;
+    const refused = b && b.status >= 400 && b.status < 500 && b.status !== 429 && b.status !== 408 ? await b.text().catch(() => '') : null;
+    const there = await onNetwork(txid);
+    if (there) return;
+    if (refused !== null && there === false) {
+      if (/non-final|non_final|locktime/i.test(refused)) throw new Error('The network’s clock hasn’t reached the expiry yet. Try again in an hour.');
+      if (/spent|conflict|missing/i.test(refused)) throw new Error('This gift has already been claimed.');
+      throw new Error('The network did not accept it. Try again in a minute.');
+    }
+    await nap(1000 * (t + 1));
   }
-  const w = await wallet();
-  await w.internalizeAction({
-    tx: tx.toAtomicBEEF(),
-    outputs: [{ outputIndex: 0, protocol: 'wallet payment', paymentRemittance: { derivationPrefix: pay.derivationPrefix, derivationSuffix: pay.derivationSuffix, senderIdentityKey: potPub } }],
-    description: 'bFriendsX gift',
-  });
-  return { sats: tx.outputs[0].satoshis, txid: tx.id('hex') };
+  throw new Error('The network hasn’t answered yet. Nothing is lost: come back to this page in a minute and try again.');
+}
+/** Give a sent payment to the connected wallet. Doing it twice is harmless. */
+async function addToWallet(tx, outputIndex, pay, potPub, description) {
+  try {
+    const w = await wallet();
+    await w.internalizeAction({
+      tx: tx.toAtomicBEEF(),
+      outputs: [{ outputIndex, protocol: 'wallet payment', paymentRemittance: { derivationPrefix: pay.derivationPrefix, derivationSuffix: pay.derivationSuffix, senderIdentityKey: potPub } }],
+      description,
+    });
+  } catch { throw new Error('The gift was sent to you, but your wallet hasn’t added it yet. Come back to this page and connect the same wallet to add it.'); }
+  return { sats: tx.outputs[outputIndex].satoshis, txid: tx.id('hex') };
 }
 
-/** Claim the pot into the connected wallet (the recipient, or the sender taking it back with the link). */
-export async function claimGift(g, identityKey) {
+/**
+ * Claim the pot into the connected wallet (the recipient, or the sender taking it back with the link). If this wallet already
+ * claimed it but never heard back, this adds it. `onlyMine` does just that part, and never claims a pot that is still there.
+ */
+export async function claimGift(g, identityKey, { onlyMine = false } = {}) {
   const pot = await potOf(g);
-  if (!pot.outs.length) throw new Error('This gift has already been claimed.');
+  const pay = paymentTo(identityKey, g.key, await claimDerivation(g, identityKey)), potPub = g.key.toPublicKey().toString();
+  if (!pot.outs.length) {
+    for (const id of pot.spenders) {
+      const tx = await hydrate(id);
+      const i = tx.outputs.findIndex((o) => o.lockingScript.toHex() === pay.lockingScript.toHex());
+      if (i >= 0) return addToWallet(tx, i, pay, potPub, 'bFriendsX gift');
+    }
+    throw new Error('This gift has already been claimed.');
+  }
+  if (onlyMine) throw new Error('This gift hasn’t been claimed.');
   const tx = new Transaction();
   for (const i of pot.outs) tx.addInput({ sourceTransaction: pot.tx, sourceOutputIndex: i, unlockingScriptTemplate: new P2PKH().unlock(g.key) });
-  const pay = paymentTo(identityKey, g.key);
   tx.addOutput({ lockingScript: pay.lockingScript, change: true });
   await tx.fee(new SatoshisPerKilobyte(FEE));
   await tx.sign();
-  return deliver(tx, pay, g.key.toPublicKey().toString());
+  await send(tx);
+  return addToWallet(tx, 0, pay, potPub, 'bFriendsX gift');
 }
 
 // ── refunds (sender only, no server) ─────────────────────────────────────────────────────────────────────────────
@@ -254,10 +311,6 @@ export async function reclaim(r, identityKey) {
   const out = fund.outputs[r.vout];
   if (!out || out.lockingScript.toHex() !== new P2PKH().lock(PublicKey.fromString(r.pot).toAddress()).toHex()) throw new Error('That refund doesn’t match its gift.');
   tx.inputs[0].sourceTransaction = fund;
-  if (by === r.refundTxid) {                                            // broadcast before, but not yet in the wallet
-    const w = await wallet();
-    await w.internalizeAction({ tx: tx.toAtomicBEEF(), outputs: [{ outputIndex: 0, protocol: 'wallet payment', paymentRemittance: { derivationPrefix: r.derivationPrefix, derivationSuffix: r.derivationSuffix, senderIdentityKey: r.pot } }], description: 'bFriendsX gift refund' });
-    return { sats: tx.outputs[0].satoshis, txid: r.refundTxid };
-  }
-  return deliver(tx, r, r.pot);
+  if (by !== r.refundTxid) await send(tx);                              // else sent before, but perhaps not yet in the wallet
+  return addToWallet(tx, 0, r, r.pot, 'bFriendsX gift refund');
 }

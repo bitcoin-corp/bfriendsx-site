@@ -141,6 +141,14 @@
       $('pots').appendChild(li);
       g.refundStatus(r).then((st) => {
         const tag = li.querySelector('.st'); tag.textContent = STATUS[st]; tag.className = 'st ' + st;
+        if (st === 'refunded') {   // back on the network; the wallet may not have heard
+          const b = document.createElement('button'); b.className = 'btn btn-ghost mini'; b.type = 'button'; b.textContent = 'Add to my wallet';
+          b.onclick = async () => {
+            $('potErr').textContent = ''; b.disabled = true;
+            try { const x = await g.reclaim(r, me); tag.textContent = 'In your wallet: ' + g.fmtSats(x.sats); b.remove(); }
+            catch (e) { $('potErr').textContent = (e && e.message) || 'Could not add it. Try again.'; b.disabled = false; }
+          }; li.appendChild(b);
+        }
         if (st === 'claimed' || st === 'refunded') {
           const b = document.createElement('button'); b.className = 'btn btn-ghost mini'; b.type = 'button'; b.textContent = 'Forget';
           b.onclick = () => { g.forgetRefund(r.txid); drawPots(); }; li.appendChild(b);
