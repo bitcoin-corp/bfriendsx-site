@@ -5,6 +5,7 @@
 // No database: each link carries its invite sealed (AES-256-GCM) so it can't be read or forged. Only a name and
 // a network go in. Emails and other contact details stay in the inviter's browser and are never sent here.
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
+import { privateName } from '../lib/flick/private-name.js';
 import { ORIGIN, body, originOk, secret, readSession } from './bwalletx/_auth.js';
 
 const NETWORKS = new Set(['x', 'facebook', 'instagram', 'linkedin', 'tiktok', 'youtube', 'telegram']);
@@ -49,7 +50,7 @@ export default async function handler(req, res) {
   if (list.length > MAX) return res.status(400).json({ error: `Up to ${MAX} invites at a time.` });
   const t = Date.now();
   const links = list.flatMap((f) => {
-    const name = clean(f?.name), network = clean(f?.network).toLowerCase();
+    const network = clean(f?.network).toLowerCase(), name = privateName(clean(f?.name), network);
     if (!name || !NETWORKS.has(network)) return [];
     return [{ name, network, url: `${ORIGIN}/i/${seal(s, { f: me.sub, n: name, w: network, t })}` }];
   });
