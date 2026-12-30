@@ -1,5 +1,6 @@
 // bfriendsx.com/friends: read friends lists from network exports on this device, pick people, make invite links.
 import { friends, suggestMerges, telegramGroups } from '/lib/flick/index.js';
+import { privateName } from '/lib/flick/private-name.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -139,11 +140,12 @@ $('make').onclick = async () => {
   try {
     for (let k = 0; k < chosen.length; k += MAX) {
       const part = chosen.slice(k, k + MAX);
-      const r = await fetch('/api/invite', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ friends: part.map((f) => ({ name: f.name, network: f.network })) }) });
+      const r = await fetch('/api/invite', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ friends: part.map((f) => ({ name: privateName(f.name, f.network), network: f.network })) }) });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
       // the API drops nothing it can read, so links line up with `part`; match by name+network to be safe
-      for (const l of j.links) out.push({ ...l, friend: part.find((f) => f.name.slice(0, 80) === l.name && f.network === l.network) });
+      const left = [...part]; // each friend once: two contacts without a name are sent under the same one
+      for (const l of j.links) { const i = left.findIndex((f) => privateName(f.name, f.network).slice(0, 80) === l.name && f.network === l.network), friend = i < 0 ? undefined : left.splice(i, 1)[0]; out.push({ ...l, friend }); }
     }
   } catch (e) { $('makeErr').textContent = e.message; }
   showLinks(out); count();
