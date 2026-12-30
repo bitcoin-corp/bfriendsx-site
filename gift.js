@@ -307,6 +307,7 @@ export async function reclaim(r, identityKey) {
   const by = await spentBy(r.txid, r.vout);
   if (by && by !== r.refundTxid) throw new Error('Your friend already claimed this gift.');
   const tx = Transaction.fromHex(r.hex);
+  if (tx.id('hex') !== r.refundTxid) throw new Error('That refund is damaged.');
   const fund = await hydrate(r.txid);
   const out = fund.outputs[r.vout];
   if (!out || out.lockingScript.toHex() !== new P2PKH().lock(PublicKey.fromString(r.pot).toAddress()).toHex()) throw new Error('That refund doesn’t match its gift.');

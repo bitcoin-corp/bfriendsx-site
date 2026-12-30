@@ -104,6 +104,7 @@ test('⚠ making a gift, then taking it back after expiry when the wallet missed
   const m = await G.makeGift(50000, { senderKey: idOf(ana), days: 1 }); refund = m.refund; assert.ok(refund && m.expiry);
   const now = Date.now; Date.now = () => (m.expiry + 60) * 1000;
   try {
+    await assert.rejects(G.reclaim({ ...refund, refundTxid: 'ab'.repeat(32) }, idOf(ana)), /damaged/); assert.equal(c.posts, 0);
     w.broken = true; await assert.rejects(G.reclaim(refund, idOf(ana)), /hasn’t added it yet/);
     assert.equal(await G.refundStatus(refund), 'refunded');
     w.broken = false; await G.reclaim(refund, idOf(ana)); assert.equal(w.got.length, 1);
