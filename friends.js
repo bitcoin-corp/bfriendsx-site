@@ -3,7 +3,7 @@ import { X_LISTS, friends, suggestMerges, telegramGroups } from '/lib/flick/inde
 import { canPick, contacts, dial, givesAway, pick } from '/lib/flick/contacts.js';
 import { blueskyTile } from '/friends-bluesky.js';
 import { keepPlace, place, placeKept, xCard } from '/friends-x.js';
-import { isX, xPeople, zipList } from '/lib/flick/x-file.js';
+import { isX, xPeople, xSaid, zipList } from '/lib/flick/x-file.js';
 import { ICONS, NAME, icon } from '/networks.js';
 import { noName, privateName } from '/lib/flick/private-name.js';
 
@@ -44,14 +44,15 @@ async function open(list) {
   const smaller = 'export again with only contacts or friends, in JSON, without media.';
   for (const file of list) {
     // An X archive holds every post and picture too, so only its two lists are opened, however big the rest is.
-    const inside = file.files ?? (/\.zip$/i.test(file.name) ? await zipList(file) : [loosely(file)]);
+    const isZip = !file.files && /\.zip$/i.test(file.name);
+    let inside = file.files ?? (isZip ? await zipList(file) : [loosely(file)]);
+    if (inside === 'big') { $('readErr').textContent = `${file.name} has more files in it than this page can list. Unzip it on a computer. If it’s from X, choose follower.js and following.js from its data folder. If not, drop the folder here.`; continue; }
+    if (!inside && isZip && file.size <= ZIP) inside = await asFiles(file).catch(() => null); // an older browser
     if (inside && isX(inside.map((f) => f.path))) {
-      try {
-        const got = await xPeople(inside, friends); let n = 0;
-        for (const f of got.people) { const k = 'x\n' + f.key; if (!seen.has(k)) { seen.add(k); all.push(f); n++; } }
-        if (got.people.length) { added += n; shown.add('x'); x.brought(); if (got.broken) $('readErr').textContent = 'One of the lists in your X file couldn’t be read, so somebody may be missing. Download it from X again if so.'; }
-        else $('readErr').textContent = got.broken ? 'The lists in your X file couldn’t be read. Download it from X again, and choose it just as it came.' : got.lists ? 'There’s nobody in your X file: it says you follow nobody, and nobody follows you.' : `${file.name} is from X, but the lists of people aren’t in it. Choose the whole .zip, just as X sent it.`;
-      } catch { $('readErr').textContent = 'The lists in your X file couldn’t be read. Download it from X again, and choose it just as it came.'; }
+      const got = await xPeople(inside, friends);
+      for (const f of got.people) { const k = 'x\n' + f.key; if (!seen.has(k)) { seen.add(k); all.push(f); added++; } }
+      if (got.people.length) { shown.add('x'); x.brought(); }
+      if (xSaid(got)) $('readErr').textContent = xSaid(got);
       continue;
     }
     if (/\.zip$/i.test(file.name) && file.size > ZIP) { $('readErr').textContent = `${file.name} is over 500 MB, which is more than this page reads. Unzip it on a computer and drop the folder here, or ${smaller}`; continue; }
@@ -74,7 +75,7 @@ async function open(list) {
 }
 // light up X friends who linked their account to a bWalletX (bmintx.com/link/x)
 const A_DAY = 10000, AT_ONCE = 2500; // the server's limit for each wallet, and how many are asked about at a time
-let check = null, turn = 0; // how that's going: { done, of, going, failed, full }
+let check = null, turn = 0; // how that's going: { done, of, going, failed, full, net }
 async function lookup() {
   const mine = ++turn, who = me, xs = all.map((f, i) => [f, i]).filter(([f]) => f.network === 'x');
   check = null; if (!me || !xs.length) return render();
@@ -84,9 +85,9 @@ async function lookup() {
   while (check.done < Math.min(line.length, A_DAY)) {
     const part = line.slice(check.done, Math.min(check.done + AT_ONCE, A_DAY));
     const r = await fetch('/api/onb', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ x: part.map(([f]) => f.key) }) }).catch(() => null);
-    const j = r?.ok ? await r.json().catch(() => null) : null;
+    const j = r ? await r.json().catch(() => null) : null;
     if (who !== me || mine !== turn) return; // it was asked for by the wallet before, or the list has grown since
-    if (!j?.x) { check.failed = r?.status !== 429; check.full = r?.status === 429; break; }
+    if (!r?.ok || !j?.x) { check.net = j?.limit === 'network'; check.failed = r?.status !== 429; check.full = r?.status === 429; break; }
     for (const [f, i] of part) { const h = Object.hasOwn(j.x, f.key) && j.x[f.key]; if (h?.handle) { f.handle = h.handle; f.name = '@' + h.handle; onb.add(i); } }
     check.done += part.length;
   }
@@ -104,6 +105,7 @@ function asked() {
   if (!check || check.going) return p('Checking who from X is already here…');
   const n = check.done.toLocaleString();
   if (check.failed) return p(check.done ? `We checked ${n} of ${check.of.toLocaleString()} X accounts, then it stopped.` : 'We couldn’t check who from X is already here.', go('recheck', 'Try again'));
+  if (check.net) return p(`The network you’re on has used up today’s checks. Other people on it share them. ${check.done ? `${n} of your ${check.of.toLocaleString()} X accounts are done. ` : ''}Try again tomorrow, or from another network.`);
   if (check.full) return p(`We check up to ${A_DAY.toLocaleString()} X accounts a day. ${check.done ? `${n} of your ${check.of.toLocaleString()} are done.` : 'That’s used up for today.'} Open your file here again tomorrow to carry on.`);
   return onb.size ? '' : p('Nobody in your X file has linked their X account here yet.');
 }
@@ -152,9 +154,10 @@ const hidden = (f) => sent(f) === noName(f.network);
 const unnamed = (f) => hidden(f) || (f.network === 'x' && !f.handle); // X gives account numbers only
 // A gold b needs a linked X account, or an invite of yours that was taken, matched by the name it was made for. No name, no match.
 // Never for Bluesky: anyone there can call themselves anything, so a matching name proves nothing.
+// Nor for X: there it means a linked X account, and nothing else.
 // Two people with one name on a network: it could be either, so neither.
 const called = (f) => f.network + '\n' + sent(f);
-const isHere = (f, i) => onb.has(i) || (f.network !== 'bluesky' && !hidden(f) && claimed.has(called(f)) && twins.get(called(f)) === 1);
+const isHere = (f, i) => onb.has(i) || (f.network !== 'bluesky' && f.network !== 'x' && !hidden(f) && claimed.has(called(f)) && twins.get(called(f)) === 1);
 // A first name to greet, only when it's plainly one: never a company, a number, or anything that could be read as a link.
 const first = (f) => { const w = f.name.trim().split(/\s+/)[0]; return !unnamed(f) && f.person !== false && /^(@\w{1,15}|[\p{L}\p{M}'’-]{1,30})$/u.test(w) ? w : ''; };
 const initials = (n) => n.replace(/^@/, '').split(/[\s._-]+/).filter((w) => /^[\p{L}\p{N}]/u.test(w)).slice(0, 2).map((w) => [...w][0].toUpperCase()).join('');
@@ -210,7 +213,7 @@ function render() {
 }
 function drawFriends() {
   const rows = visible(), here = rows.filter(([f, i]) => isHere(f, i));
-  if (view === 'here') return asked() + head('Already here') + (here.length ? cards(here) : '<p class="note">Nobody from this list yet. You’ll see people here when they take your invite, or if they’re in your X file and have linked their X account.</p>') + (all.some((f) => hidden(f)) ? '<p class="note">People saved under a number or email won’t show here by themselves, because we’re never told who they are.</p>' : '') + (all.some((f) => f.network === 'bluesky') ? '<p class="note">People from Bluesky won’t show here either: a name there isn’t proof of who someone is.</p>' : '');
+  if (view === 'here') return asked() + head('Already here') + (here.length ? cards(here) : '<p class="note">Nobody from this list yet. You’ll see people here when they take your invite. From X, it’s people who’ve linked their X account.</p>') + (all.some((f) => hidden(f)) ? '<p class="note">People saved under a number or email won’t show here by themselves, because we’re never told who they are.</p>' : '') + (all.some((f) => f.network === 'bluesky') ? '<p class="note">People from Bluesky won’t show here either: a name there isn’t proof of who someone is.</p>' : '');
   const rest = rows.filter(([f, i]) => !isHere(f, i));
   return (picking ? '' : asked()) + (here.length && !picking ? head('Already here', here.length > 5 ? '<button type="button" class="link" data-view="here">See all</button>' : '') + `<ul class="cards">${here.slice(0, 5).map(card).join('')}</ul>` : '')
     + head(picking ? 'Pick who to invite' : 'Invite your friends', picking || !rest.length ? '' : '<button type="button" class="link" data-several>Pick several</button>')
@@ -218,7 +221,7 @@ function drawFriends() {
     + (rest.length ? cards(rest) : `<p class="note">${here.length ? 'Everyone else here is already on b.' : 'Nobody matches.'}</p>`);
 }
 function unsure() {
-  const who = [...claimed].filter((k) => twins.get(k) > 1 && !k.startsWith('bluesky\n')).map((k) => k.split('\n')).filter(([n, name]) => name !== noName(n));
+  const who = [...claimed].filter((k) => twins.get(k) > 1 && !/^(bluesky|x)\n/.test(k)).map((k) => k.split('\n')).filter(([n, name]) => name !== noName(n));
   return who.slice(0, 3).map(([n, name]) => `<p class="note">Someone called <bdi>${esc(name)}</bdi> joined. You have more than one ${n === 'phone' ? 'in your phone contacts' : 'from ' + NAME[n]}, so we can’t tell you which.</p>`).join('');
 }
 let twice = { n: -1 }; // worked out again only when the list grows
@@ -246,10 +249,13 @@ function drawInvites() {
   return head('Invites', '<button type="button" class="link" data-copyall>Copy all</button>') + '<p class="note">Send each person their own link. The links are only on this page, so send them, or copy them somewhere, before you close it.</p><ul class="rows">'
     + paged([...made]).map(([i, l]) => `<li>${icon(l.network, 24)}<span class="nm"><bdi>${esc(label(all[i]))}</bdi><small>${NAME[l.network]}<span data-was="${i}">${used.has(i) ? ' · ' + used.get(i) : ''}</span></small></span><div class="do">${isHere(all[i], i) ? '<span class="here">Already here</span>' : send(l, i)}</div></li>`).join('') + '</ul>' + pages(made.size);
 }
+// Everybody "Pick all" picks, on every page of the list. X people we have no name for are picked one by one.
+const able = () => visible().filter(([f, i]) => !isHere(f, i) && !made.has(i) && (f.network !== 'x' || f.handle)).map(([, i]) => i);
 function count() {
   $('foot').classList.toggle('hidden', !picking);
   $('picked').textContent = `${picked.size.toLocaleString()} picked`;
   $('make').disabled = !picked.size;
+  if (picking) { const n = able().length; $('all').textContent = `Pick all ${n.toLocaleString()}`; $('all').classList.toggle('hidden', !n); }
   $('make').textContent = picked.size ? `Make ${picked.size.toLocaleString()} invite${picked.size === 1 ? '' : 's'}` : 'Make invites';
 }
 
@@ -354,7 +360,7 @@ document.querySelector('.cols').addEventListener('click', async (e) => {
   }
 });
 $('q').oninput = () => { if (all.length && view !== 'here') view = 'all'; page = 0; render(); };
-$('all').onclick = () => { for (const [f, i] of visible()) if (!isHere(f, i) && !made.has(i) && (f.network !== 'x' || f.handle)) picked.add(i); render(); };
+$('all').onclick = () => { for (const i of able()) picked.add(i); render(); };
 $('none').onclick = () => { several(false); render(); focus('[data-several]'); };
 $('make').onclick = async () => {
   $('make').disabled = true; const want = [...picked].filter((i) => !made.has(i)), ok = await invite(want);

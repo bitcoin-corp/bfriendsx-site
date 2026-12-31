@@ -25,12 +25,12 @@ export default async function handler(req, res) {
   }
   if (req.method !== 'POST') return res.status(405).end();
   if (!originOk(req.headers.origin)) return res.status(403).json({ error: 'Wrong origin.' });
-  const b = await body(req), d = open(s, b.t);
+  const b = (await body(req)) ?? {}, d = open(s, b.t);
   if (!d) return res.status(404).json({ error: 'That invite link is broken.' });
   if (d.f === me) return res.status(200).json({ claimed: false, own: true });
   if (b.name !== undefined) {
     if (d.w !== 'link') return res.status(400).json({ error: 'This invite already has a name.' });
-    const name = clean(b.name);
+    const name = typeof b.name === 'string' ? clean(b.name) : '';
     if (!name || NOBODY.has(name)) return res.status(400).json({ error: 'Type the name your friend knows you by.' });
     if (holdsContact(name)) return res.status(400).json({ error: 'That looks like a number or an email. Use just your name.' });
     const u = await q(`bfriendsx_claims?inviter_key=eq.${d.f}&invitee_key=eq.${me}&network=eq.link&select=id`, { method: 'PATCH', headers: { prefer: 'return=representation' }, body: JSON.stringify({ name }) });
