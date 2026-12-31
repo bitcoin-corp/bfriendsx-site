@@ -1,7 +1,9 @@
 // bfriendsx.com/friends: read friends lists from network exports on this device, pick people, make invite links.
-import { friends, suggestMerges, telegramGroups } from '/lib/flick/index.js';
+import { X_LISTS, friends, suggestMerges, telegramGroups } from '/lib/flick/index.js';
 import { canPick, contacts, dial, givesAway, pick } from '/lib/flick/contacts.js';
 import { blueskyTile } from '/friends-bluesky.js';
+import { keepPlace, place, placeKept, xCard } from '/friends-x.js';
+import { isX, xPeople, xSaid, zipList } from '/lib/flick/x-file.js';
 import { ICONS, NAME, icon } from '/networks.js';
 import { noName, privateName } from '/lib/flick/private-name.js';
 
@@ -15,6 +17,7 @@ const picked = new Set(); // indexes into `all`
 const shown = new Set(Object.keys(NAME));
 let me = null;
 let onb = new Set();      // indexes into `all` of friends already on b (linked their handle)
+let claims = [];          // everybody who took an invite of yours
 let claimed = new Set(); // network + '\n' + name of friends who accepted your invite
 let twins = new Map();    // the same, for everyone in the list -> how many there are of them
 
@@ -31,12 +34,27 @@ async function open(list) {
   $('readErr').textContent = '';
   const loose = list.filter((f) => !/\.zip$/i.test(f.name));
   if (loose.length > 1) {
-    list = [...list.filter((f) => /\.zip$/i.test(f.name)), { name: 'that folder', files: loose.map(loosely) }];
+    const every = loose.map(loosely), ofX = isX(every.map((f) => f.path)) ? every.filter((f) => /(^|\/)data\//.test(f.path) || X_LISTS.test(f.path)) : [], rest = every.filter((f) => !ofX.includes(f));
+    list = list.filter((f) => /\.zip$/i.test(f.name));
+    if (ofX.length) list.push({ name: 'that folder', files: ofX });
+    if (!ofX.length || rest.some((f) => /\.(vcf|csv|json|html)$/i.test(f.path) && !/(^|\/)(your archive\.html|assets\/.*)$/i.test(f.path))) list.push({ name: 'that folder', files: rest });
   }
   const seen = new Set(all.map((f) => f.network + '\n' + f.key));
   let added = 0;
   const smaller = 'export again with only contacts or friends, in JSON, without media.';
   for (const file of list) {
+    // An X archive holds every post and picture too, so only its two lists are opened, however big the rest is.
+    const isZip = !file.files && /\.zip$/i.test(file.name);
+    let inside = file.files ?? (isZip ? await zipList(file) : [loosely(file)]);
+    if (inside === 'big') { $('readErr').textContent = `${file.name} has more files in it than this page can list. Unzip it on a computer. If it’s from X, choose follower.js and following.js from its data folder. If not, drop the folder here.`; continue; }
+    if (!inside && isZip && file.size <= ZIP) inside = await asFiles(file).catch(() => null); // an older browser
+    if (inside && isX(inside.map((f) => f.path))) {
+      const got = await xPeople(inside, friends);
+      for (const f of got.people) { const k = 'x\n' + f.key; if (!seen.has(k)) { seen.add(k); all.push(f); added++; } }
+      if (got.people.length) { shown.add('x'); x.brought(); }
+      if (xSaid(got)) $('readErr').textContent = xSaid(got);
+      continue;
+    }
     if (/\.zip$/i.test(file.name) && file.size > ZIP) { $('readErr').textContent = `${file.name} is over 500 MB, which is more than this page reads. Unzip it on a computer and drop the folder here, or ${smaller}`; continue; }
     try {
       const every = file.files ?? await asFiles(file), fl = every.filter((f) => f.size <= TEXT), big = every.filter((f) => f.size > TEXT && /\.(json|js|html|csv|vcf)$/i.test(f.path)).map((f) => f.path.split('/').pop());
@@ -56,20 +74,40 @@ async function open(list) {
   if ($('readErr').textContent) $('readErr').scrollIntoView({ block: 'center' });
 }
 // light up X friends who linked their account to a bWalletX (bmintx.com/link/x)
+const A_DAY = 10000, AT_ONCE = 2500; // the server's limit for each wallet, and how many are asked about at a time
+let check = null, turn = 0; // how that's going: { done, of, going, failed, full, net }
 async function lookup() {
-  if (!me) return; const who = me;
-  const xs = all.map((f, i) => [f, i]).filter(([f]) => f.network === 'x');
-  if (!xs.length) return;
-  for (let k = 0; k < xs.length; k += 5000) {
-    const part = xs.slice(k, k + 5000);
+  const mine = ++turn, who = me, xs = all.map((f, i) => [f, i]).filter(([f]) => f.network === 'x');
+  check = null; if (!me || !xs.length) return render();
+  xs.sort(([a], [b]) => (a.key < b.key ? -1 : 1)); // the same list is asked about the same way each time, so it's only counted once
+  const day = new Date().toISOString().slice(0, 10), from = place(xs.length, A_DAY, day, placeKept()), line = [...xs.slice(from), ...xs.slice(0, from)];
+  check = { done: 0, of: xs.length, going: true }; render();
+  while (check.done < Math.min(line.length, A_DAY)) {
+    const part = line.slice(check.done, Math.min(check.done + AT_ONCE, A_DAY));
     const r = await fetch('/api/onb', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ x: part.map(([f]) => f.key) }) }).catch(() => null);
-    const j = r && r.ok ? await r.json().catch(() => ({ x: {} })) : { x: {} };
-    if (who !== me) return; // it was asked for by the wallet before
-    for (const [f, i] of part) { const h = j.x[f.key]; if (h) { f.handle = h.handle; f.name = '@' + h.handle; onb.add(i); } }
+    const j = r ? await r.json().catch(() => null) : null;
+    if (who !== me || mine !== turn) return; // it was asked for by the wallet before, or the list has grown since
+    if (!r?.ok || !j?.x) { check.net = j?.limit === 'network'; check.failed = r?.status !== 429; check.full = r?.status === 429; break; }
+    for (const [f, i] of part) { const h = Object.hasOwn(j.x, f.key) && j.x[f.key]; if (h?.handle) { f.handle = h.handle; f.name = '@' + h.handle; onb.add(i); } }
+    check.done += part.length;
   }
+  check.going = false; if (check.done < check.of && !check.failed) check.full = true;
+  if (xs.length > A_DAY && check.done) keepPlace({ day, from, to: (from + check.done) % xs.length });
   const n = onb.size;
-  $('onbX').textContent = n ? `${n.toLocaleString()} of your X follows ${n === 1 ? 'is' : 'are'} already on b.` : '';
+  $('onbX').textContent = n ? `${people(n)} from your X file ${n === 1 ? 'is' : 'are'} already here.` : '';
   render();
+}
+/** What's known about who's here, in words: never "nobody" when we haven't been able to ask. */
+function asked() {
+  if (!all.some((f) => f.network === 'x')) return '';
+  const p = (t, b = '') => `<p class="note">${t}${b}</p>`, go = (d, t) => ` <button type="button" class="link" data-${d}>${t}</button>`;
+  if (!me) return p('Connect bWalletX to see who from X is already here.', go('connect', 'Connect'));
+  if (!check || check.going) return p('Checking who from X is already here…');
+  const n = check.done.toLocaleString();
+  if (check.failed) return p(check.done ? `We checked ${n} of ${check.of.toLocaleString()} X accounts, then it stopped.` : 'We couldn’t check who from X is already here.', go('recheck', 'Try again'));
+  if (check.net) return p(`The network you’re on has used up today’s checks. Other people on it share them. ${check.done ? `${n} of your ${check.of.toLocaleString()} X accounts are done. ` : ''}Try again tomorrow, or from another network.`);
+  if (check.full) return p(`We check up to ${A_DAY.toLocaleString()} X accounts a day. ${check.done ? `${n} of your ${check.of.toLocaleString()} are done.` : 'That’s used up for today.'} Open your file here again tomorrow to carry on.`);
+  return onb.size ? '' : p('Nobody in your X file has linked their X account here yet.');
 }
 for (const id of ['files', 'dir']) $(id).onchange = (e) => { const l = [...e.target.files]; e.target.value = ''; if (l.length) open(l); }; // cleared, so the same file can be opened again
 // dropped folders: walk them (webkitGetAsEntry), keeping each file's path inside the folder
@@ -95,7 +133,7 @@ addEventListener('drop', async (e) => {
 });
 
 // ── what's drawn ──
-let view = 'bring', picking = false, cap = 240;
+let view = 'bring', picking = false, page = 0; const PAGE = 100; // a phone can't draw thousands at once
 const made = new Map(); // index into `all` -> the invite made for them, until the page closes
 const used = new Map(); // index -> what was done with it here. Never "sent": this page can't know that
 let madeBy = null;      // the identity those invites are from
@@ -111,13 +149,15 @@ const sent = (f) => {
   const as = f.private || own || !n ? noName(f.network) : privateName(n, f.network).slice(0, 80).replace(/[\ud800-\udbff]$/, '').trim(); // the server cuts it the same way, so its answer matches
   names.set(f, { of: f.name, as }); return as;
 };
+const label = (f) => f.mine || f.name; // `mine`: what this person calls them. It never leaves the page: `sent` doesn't read it
 const hidden = (f) => sent(f) === noName(f.network);
 const unnamed = (f) => hidden(f) || (f.network === 'x' && !f.handle); // X gives account numbers only
 // A gold b needs a linked X account, or an invite of yours that was taken, matched by the name it was made for. No name, no match.
 // Never for Bluesky: anyone there can call themselves anything, so a matching name proves nothing.
+// Nor for X: there it means a linked X account, and nothing else.
 // Two people with one name on a network: it could be either, so neither.
 const called = (f) => f.network + '\n' + sent(f);
-const isHere = (f, i) => onb.has(i) || (f.network !== 'bluesky' && !hidden(f) && claimed.has(called(f)) && twins.get(called(f)) === 1);
+const isHere = (f, i) => onb.has(i) || (f.network !== 'bluesky' && f.network !== 'x' && !hidden(f) && claimed.has(called(f)) && twins.get(called(f)) === 1);
 // A first name to greet, only when it's plainly one: never a company, a number, or anything that could be read as a link.
 const first = (f) => { const w = f.name.trim().split(/\s+/)[0]; return !unnamed(f) && f.person !== false && /^(@\w{1,15}|[\p{L}\p{M}'’-]{1,30})$/u.test(w) ? w : ''; };
 const initials = (n) => n.replace(/^@/, '').split(/[\s._-]+/).filter((w) => /^[\p{L}\p{N}]/u.test(w)).slice(0, 2).map((w) => [...w][0].toUpperCase()).join('');
@@ -131,12 +171,12 @@ const focus = (q) => document.querySelector(q)?.focus();
 const abc = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
 const visible = () => {
   const q = $('q').value.trim().toLowerCase(), has = (t) => (t ?? '').toLowerCase().includes(q);
-  return all.map((f, i) => [f, i]).filter(([f]) => shown.has(f.network) && (!q || has(f.name) || has(f.handle) || has(f.company)))
+  return all.map((f, i) => [f, i]).filter(([f]) => shown.has(f.network) && (!q || has(f.name) || has(f.mine) || has(f.handle) || has(f.company)))
     .sort(([a], [b]) => unnamed(a) - unnamed(b) || abc.compare(a.name, b.name)); // people we can't name go last
 };
 const text = (f, url) => `Hi${first(f) && ' ' + first(f)}, I'm moving my friends onto Bitcoin with bFriendsX. Here's your invite: ${url}`;
 const send = (l, i) => {
-  const f = all[i], t = encodeURIComponent(text(f, l.url)), to = f.phone && dial(f.phone), who = esc(f.name);
+  const f = all[i], t = encodeURIComponent(text(f, l.url)), to = f.phone && dial(f.phone), who = esc(label(f));
   return `<button type="button" class="main-do" data-copy="${i}" aria-label="Copy the link for ${who}">Copy link</button>`
     + (navigator.share ? `<button type="button" data-share="${i}" aria-label="Share the link for ${who}">Share</button>` : '')
     + (f.network === 'bluesky' ? `<a href="${esc(f.url)}" target="_blank" rel="noopener noreferrer" aria-label="Open ${who} on Bluesky">Profile</a>` : '')
@@ -144,15 +184,17 @@ const send = (l, i) => {
     + (to ? `<a data-used="${i}" data-how="text opened" aria-label="Text ${who}" href="sms:${encodeURIComponent(to)}?&body=${t}">Text</a>` : '');
 };
 const card = ([f, i]) => {
-  const here = isHere(f, i), on = picked.has(i), who = esc(f.name);
+  const here = isHere(f, i), on = picked.has(i), who = esc(label(f)), un = f.network === 'x' && !f.handle;
+  const see = un && !picking ? `<a href="${esc(f.url)}" target="_blank" rel="noopener noreferrer" aria-label="See who ${who} is, on X">See who this is</a><button type="button" data-name="${i}" aria-label="${f.mine ? 'Change the name for' : 'Add a name for'} ${who}">${f.mine ? 'Change name' : 'Add a name'}</button>` : '';
   const act = here ? '<span class="here">Already here</span>'
     : picking && made.has(i) ? '<span class="has">Invite made</span>'
     : picking ? `<button type="button" class="pick" data-pick="${i}" aria-pressed="${on}" aria-label="Pick ${who}">${on ? 'Picked' : 'Pick'}</button>`
       : made.has(i) ? send(made.get(i), i) : `<button type="button" data-invite="${i}" aria-label="Invite ${who}">Invite</button>`;
-  return `<li class="f${picking && on ? ' on' : ''}"><span class="face" aria-hidden="true" style="background:${colour(f.name)}">${(!unnamed(f) && esc(initials(f.name))) || WHO}${here ? B : ''}</span><div class="who"><span><b><bdi>${who}</bdi></b><small>${esc(from(f))}</small></span><div class="do">${act}</div></div></li>`;
+  return `<li class="f${picking && on ? ' on' : ''}${see ? ' un' : ''}"><span class="face" aria-hidden="true" style="background:${colour(f.name)}">${((f.mine || !unnamed(f)) && esc(initials(label(f)))) || WHO}${here ? B : ''}</span><div class="who"><span><b><bdi>${who}</bdi></b><small>${f.mine ? esc(f.name) + ' · ' + REL[f.relation] : esc(from(f))}</small></span><div class="do">${act}${see}</div></div></li>`;
 };
-const more = (n) => n > cap ? `<p class="note"><button type="button" class="link" data-more>Show more</button> ${(n - cap).toLocaleString()} more. Or search for a name.</p>` : '';
-const cards = (rows) => `<ul class="cards">${rows.slice(0, cap).map(card).join('')}</ul>` + more(rows.length);
+const paged = (rows) => { page = Math.min(page, Math.max(0, Math.ceil(rows.length / PAGE) - 1)); return rows.slice(page * PAGE, (page + 1) * PAGE); };
+const pages = (n) => n > PAGE ? `<nav class="pages" aria-label="Pages"><button type="button" class="btn btn-ghost" data-page="-1"${page ? '' : ' disabled'}>Back</button><span>${(page * PAGE + 1).toLocaleString()} to ${Math.min(n, (page + 1) * PAGE).toLocaleString()} of ${n.toLocaleString()}</span><button type="button" class="btn btn-ghost" data-page="1"${(page + 1) * PAGE < n ? '' : ' disabled'}>Next</button></nav>` : '';
+const cards = (rows) => `<ul class="cards">${paged(rows).map(card).join('')}</ul>` + pages(rows.length);
 const head = (t, b = '') => `<div class="head"><h2 tabindex="-1">${t}</h2>${b}</div>`;
 
 function render() {
@@ -171,15 +213,15 @@ function render() {
 }
 function drawFriends() {
   const rows = visible(), here = rows.filter(([f, i]) => isHere(f, i));
-  if (view === 'here') return head('Already here') + (here.length ? cards(here) : '<p class="note">Nobody from this list yet. You’ll see people here when they take your invite, or if you follow them on X and they’ve linked their account.</p>') + (all.some((f) => hidden(f)) ? '<p class="note">People saved under a number or email won’t show here by themselves, because we’re never told who they are.</p>' : '') + (all.some((f) => f.network === 'bluesky') ? '<p class="note">People from Bluesky won’t show here either: a name there isn’t proof of who someone is.</p>' : '');
+  if (view === 'here') return asked() + head('Already here') + (here.length ? cards(here) : '<p class="note">Nobody from this list yet. You’ll see people here when they take your invite. From X, it’s people who’ve linked their X account.</p>') + (all.some((f) => hidden(f)) ? '<p class="note">People saved under a number or email won’t show here by themselves, because we’re never told who they are.</p>' : '') + (all.some((f) => f.network === 'bluesky') ? '<p class="note">People from Bluesky won’t show here either: a name there isn’t proof of who someone is.</p>' : '');
   const rest = rows.filter(([f, i]) => !isHere(f, i));
-  return (here.length && !picking ? head('Already here', here.length > 5 ? '<button type="button" class="link" data-view="here">See all</button>' : '') + `<ul class="cards">${here.slice(0, 5).map(card).join('')}</ul>` : '')
+  return (picking ? '' : asked()) + (here.length && !picking ? head('Already here', here.length > 5 ? '<button type="button" class="link" data-view="here">See all</button>' : '') + `<ul class="cards">${here.slice(0, 5).map(card).join('')}</ul>` : '')
     + head(picking ? 'Pick who to invite' : 'Invite your friends', picking || !rest.length ? '' : '<button type="button" class="link" data-several>Pick several</button>')
     + (picking ? '' : '<p class="note">This list isn’t saved. It’s gone when you close the page.</p>' + unsure() + dupes())
     + (rest.length ? cards(rest) : `<p class="note">${here.length ? 'Everyone else here is already on b.' : 'Nobody matches.'}</p>`);
 }
 function unsure() {
-  const who = [...claimed].filter((k) => twins.get(k) > 1 && !k.startsWith('bluesky\n')).map((k) => k.split('\n')).filter(([n, name]) => name !== noName(n));
+  const who = [...claimed].filter((k) => twins.get(k) > 1 && !/^(bluesky|x)\n/.test(k)).map((k) => k.split('\n')).filter(([n, name]) => name !== noName(n));
   return who.slice(0, 3).map(([n, name]) => `<p class="note">Someone called <bdi>${esc(name)}</bdi> joined. You have more than one ${n === 'phone' ? 'in your phone contacts' : 'from ' + NAME[n]}, so we can’t tell you which.</p>`).join('');
 }
 let twice = { n: -1 }; // worked out again only when the list grows
@@ -187,6 +229,15 @@ function dupes() {
   if (twice.n !== all.length) twice = { n: all.length, d: suggestMerges(all.filter((f) => !unnamed(f))) };
   const d = twice.d;
   return d.length ? `<p class="note">${people(d.length)} ${d.length === 1 ? 'seems' : 'seem'} to be on more than one network, such as ${d.slice(0, 2).map((g) => `<bdi>${esc(g[0].name)}</bdi>`).join(' and ')}. They only need one invite.</p>` : '';
+}
+let naming = -1;
+function askName(i) { naming = i; $('nameH').textContent = `Who is ${all[i].name}?`; $('nameN').value = all[i].mine ?? ''; $('nameIt').showModal(); $('nameN').focus(); }
+$('nameNo').onclick = () => $('nameIt').close();
+$('nameF').onsubmit = (e) => { e.preventDefault(); all[naming].mine = $('nameN').value.replace(/[\p{Cc}\p{Bidi_Control}]/gu, '').trim() || undefined; $('nameIt').close(); render(); focus(`[data-name="${naming}"]`); };
+/** People who came by the link you posted: only what they typed themselves, so it's shown as that. */
+function joined() {
+  const by = claims.filter((c) => c.network === 'link'), said = by.filter((c) => c.said), rest = by.length - said.length;
+  $('xJoined').innerHTML = !by.length ? '' : `<h4>Joined with your link</h4>` + (said.length ? `<ul>${said.slice(0, 200).map((c) => `<li><bdi>${esc(c.name)}</bdi></li>`).join('')}</ul><p class="small">These are the names they gave.${said.length > 200 ? ' The newest 200 are shown.' : ''}</p>` : '') + (rest ? `<p class="small">${people(rest)} joined without giving a name.</p>` : '');
 }
 function drawGroups() {
   const full = groups.filter((g) => g.members.length), bare = groups.length - full.length;
@@ -196,12 +247,15 @@ function drawGroups() {
 function drawInvites() {
   if (!made.size) return head('Invites') + '<p class="note">None made yet. Go to All friends and press Invite.</p>';
   return head('Invites', '<button type="button" class="link" data-copyall>Copy all</button>') + '<p class="note">Send each person their own link. The links are only on this page, so send them, or copy them somewhere, before you close it.</p><ul class="rows">'
-    + [...made].slice(0, cap).map(([i, l]) => `<li>${icon(l.network, 24)}<span class="nm"><bdi>${esc(all[i].name)}</bdi><small>${NAME[l.network]}<span data-was="${i}">${used.has(i) ? ' · ' + used.get(i) : ''}</span></small></span><div class="do">${isHere(all[i], i) ? '<span class="here">Already here</span>' : send(l, i)}</div></li>`).join('') + '</ul>' + more(made.size);
+    + paged([...made]).map(([i, l]) => `<li>${icon(l.network, 24)}<span class="nm"><bdi>${esc(label(all[i]))}</bdi><small>${NAME[l.network]}<span data-was="${i}">${used.has(i) ? ' · ' + used.get(i) : ''}</span></small></span><div class="do">${isHere(all[i], i) ? '<span class="here">Already here</span>' : send(l, i)}</div></li>`).join('') + '</ul>' + pages(made.size);
 }
+// Everybody "Pick all" picks, on every page of the list. X people we have no name for are picked one by one.
+const able = () => visible().filter(([f, i]) => !isHere(f, i) && !made.has(i) && (f.network !== 'x' || f.handle)).map(([, i]) => i);
 function count() {
   $('foot').classList.toggle('hidden', !picking);
   $('picked').textContent = `${picked.size.toLocaleString()} picked`;
   $('make').disabled = !picked.size;
+  if (picking) { const n = able().length; $('all').textContent = `Pick all ${n.toLocaleString()}`; $('all').classList.toggle('hidden', !n); }
   $('make').textContent = picked.size ? `Make ${picked.size.toLocaleString()} invite${picked.size === 1 ? '' : 's'}` : 'Make invites';
 }
 
@@ -260,7 +314,7 @@ for (const t of document.querySelectorAll('.tile')) t.insertAdjacentHTML('afterb
 $('tiles').addEventListener('click', (e) => { const t = e.target.closest('.tile'); if (!t) return; for (const o of document.querySelectorAll('.tile[aria-expanded=true]')) if (o !== t) toggle(o); toggle(t); });
 const CARDS = '.vcf,text/vcard,text/x-vcard,text/directory';
 $('bring').addEventListener('click', (e) => { const k = e.target.closest('[data-file]')?.dataset.file; if (k) connectFirst(() => {
-  if (k === 'dir') return $('dir').click(); $('files').accept = k === 'contacts' ? CARDS : CARDS + ',.zip,.csv,.json,.html,application/zip,text/csv,application/json,text/html'; $('files').click();
+  if (k === 'dir') return $('dir').click(); $('files').accept = k === 'contacts' ? CARDS : k === 'x' ? '.zip,.js,application/zip,text/javascript' : CARDS + ',.zip,.csv,.json,.html,application/zip,text/csv,application/json,text/html'; $('files').click();
 }); });
 if (way === 'pick') {
   $('pickP').classList.remove('hidden'); $('pickPhone').classList.remove('hidden');
@@ -273,23 +327,28 @@ if (way === 'pick') {
 }
 
 // ── Bluesky, a part of its own: without these lines and the import above, its tile isn't there and the rest works the same ──
-blueskyTile({ add, say, people, first: connectFirst, bringing: () => view === 'bring', found: () => { shown.add('bluesky'); if (view === 'bring') { view = 'all'; cap = 240; toTop(); } render(); } });
+blueskyTile({ add, say, people, first: connectFirst, bringing: () => view === 'bring', found: () => { shown.add('bluesky'); if (view === 'bring') { view = 'all'; page = 0; toTop(); } render(); } });
 
 // ── presses ──
 const several = (on) => { picking = on; if (!on) picked.clear(); };
 const copy = async (t) => { try { await navigator.clipboard.writeText(t); return true; } catch { return false; } };
+$('xH').insertAdjacentHTML('afterbegin', icon('x', 30));
+const x = xCard({ say, copy });
 document.querySelector('.cols').addEventListener('click', async (e) => {
   const a = e.target.closest('a[data-used]'); if (a) { quiet = Date.now() + 1500; mark(+a.dataset.used, a.dataset.how); return; }
   const b = e.target.closest('button'); if (!b || !Object.keys(b.dataset).length) return; const d = b.dataset; $('say').textContent = '';
-  if (d.view) { const link = b.matches('.link'); view = d.view; $('readErr').textContent = ''; if (view !== 'all') several(false); cap = 240; render(); toTop(); if (link) focus('#list h2'); }
-  else if (d.n) { if (shown.has(d.n)) shown.delete(d.n); else shown.add(d.n); if (view !== 'here') view = 'all'; cap = 240; render(); focus(`[data-n="${d.n}"]`); }
+  if (d.view) { const link = b.matches('.link'); view = d.view; $('readErr').textContent = ''; if (view !== 'all') several(false); page = 0; render(); toTop(); if (link) focus('#list h2'); }
+  else if (d.n) { if (shown.has(d.n)) shown.delete(d.n); else shown.add(d.n); if (view !== 'here') view = 'all'; page = 0; render(); focus(`[data-n="${d.n}"]`); }
   else if ('several' in d) { several(true); render(); focus('#list h2'); }
-  else if ('more' in d) { const at = cap; cap += 480; render(); const li = document.querySelectorAll('#list ul:last-of-type > li')[at]; li?.querySelector('button, a')?.focus(); }
+  else if (d.page) { page += +d.page; render(); toTop(); focus('#list .head:last-of-type h2'); }
+  else if ('connect' in d) document.querySelector('.top [data-bwx] button')?.click();
+  else if ('recheck' in d) lookup();
+  else if (d.name) askName(+d.name);
   else if (d.pick) { const i = +d.pick; if (picked.has(i)) picked.delete(i); else picked.add(i); const on = picked.has(i); b.setAttribute('aria-pressed', on); b.textContent = on ? 'Picked' : 'Pick'; b.closest('.f').classList.toggle('on', on); count(); }
   else if (d.invite) { b.disabled = true; b.textContent = 'Making…'; const ok = await invite([+d.invite]); render(); if (ok) say('Invite ready. Now send it to them.'); focus(ok ? `[data-copy="${d.invite}"]` : `[data-invite="${d.invite}"]`); }
   else if (d.copy) { const url = made.get(+d.copy).url; if (await copy(url)) { b.textContent = 'Copied'; mark(+d.copy, 'link copied'); say('Copied. Paste it to them in a message.'); } else say(`Copying didn’t work. Here’s the link: ${url}`); }
   else if (d.share) { const i = +d.share; navigator.share({ title: 'bFriendsX invite', text: `Come and join me on bWalletX${first(all[i]) && ', ' + first(all[i])}.`, url: made.get(i).url }).then(() => mark(i, 'shared')).catch(() => {}); }
-  else if ('copyall' in d) { if (await copy([...made].map(([i, l]) => `${all[i].network === 'bluesky' ? '@' + all[i].handle : all[i].name} (${NAME[l.network]}): ${l.url}`).join('\n'))) { b.textContent = 'Copied'; for (const i of made.keys()) if (!used.has(i)) mark(i, 'link copied'); say(`${made.size.toLocaleString()} ${made.size === 1 ? 'link' : 'links'} copied, with names.`); } else say('Copying didn’t work. Copy them one at a time.'); }
+  else if ('copyall' in d) { if (await copy([...made].map(([i, l]) => `${all[i].network === 'bluesky' ? '@' + all[i].handle : label(all[i])} (${NAME[l.network]}): ${l.url}`).join('\n'))) { b.textContent = 'Copied'; for (const i of made.keys()) if (!used.has(i)) mark(i, 'link copied'); say(`${made.size.toLocaleString()} ${made.size === 1 ? 'link' : 'links'} copied, with names.`); } else say('Copying didn’t work. Copy them one at a time.'); }
   else if (d.g) {
     const at = new Map(all.map((f, i) => [f.network + '\n' + f.key, i]));
     for (const m of groups[+d.g].members) {
@@ -300,29 +359,29 @@ document.querySelector('.cols').addEventListener('click', async (e) => {
     picking = true; view = 'all'; render(); toTop(); focus('#list h2');
   }
 });
-$('q').oninput = () => { if (all.length && view !== 'here') view = 'all'; cap = 240; render(); };
-$('all').onclick = () => { for (const [f, i] of visible()) if (!isHere(f, i) && !made.has(i) && (f.network !== 'x' || f.handle)) picked.add(i); render(); };
+$('q').oninput = () => { if (all.length && view !== 'here') view = 'all'; page = 0; render(); };
+$('all').onclick = () => { for (const i of able()) picked.add(i); render(); };
 $('none').onclick = () => { several(false); render(); focus('[data-several]'); };
 $('make').onclick = async () => {
   $('make').disabled = true; const want = [...picked].filter((i) => !made.has(i)), ok = await invite(want);
   for (const i of made.keys()) picked.delete(i);
-  if (ok) { several(false); view = 'invited'; cap = 240; toTop(); say(`${want.length.toLocaleString()} ${want.length === 1 ? 'invite' : 'invites'} ready. Now send them.`); }
+  if (ok) { several(false); view = 'invited'; page = 0; toTop(); say(`${want.length.toLocaleString()} ${want.length === 1 ? 'invite' : 'invites'} ready. Now send them.`); }
   render(); if (ok) focus('#list h2');
 };
 
 // ── wallet ──
 const loadClaims = (who = me) => fetch('/api/claims', { credentials: 'same-origin' }).then((r) => r.ok ? r.json() : { claims: [] }).then((j) => {
   if (who !== me || (j.from && j.from !== who)) return; // asked for by the wallet before
-  claimed = new Set(j.claims.map((c) => c.network + '\n' + c.name));
+  claims = j.claims; claimed = new Set(j.claims.map((c) => c.network + '\n' + c.name));
   $('onb').textContent = j.claims.length ? `${j.claims.length.toLocaleString()} ${j.claims.length === 1 ? 'friend has' : 'friends have'} joined you on b.` : '';
-  if (all.length) render();
+  joined(); if (all.length) render();
 }).catch(() => {});
 const setMe = (k) => {
   if ((k || null) !== me) { // nothing one wallet was told is left for the next
-    claimed = new Set(); $('onb').textContent = ''; $('onbX').textContent = '';
+    claims = []; joined(); claimed = new Set(); check = null; turn++; $('onb').textContent = ''; $('onbX').textContent = '';
     for (const i of onb) if (all[i].network === 'x') Object.assign(all[i], { name: `X user ${all[i].key}`, handle: null }); onb = new Set();
   }
-  me = k || null; if (!me) { render(); return; }
+  me = k || null; x.wallet(me); if (!me) { render(); return; }
   if (madeBy && madeBy !== me) { made.clear(); used.clear(); madeBy = null; say('You connected a different bWalletX, so the invites made before are gone from this page. Links you already sent still work.'); }
   render();
   loadClaims(); if (all.length) lookup();

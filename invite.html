@@ -18,7 +18,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/friends.css">
-<style>.center h1{overflow-wrap:anywhere}.center{text-align:center;max-width:560px;margin:0 auto}.center .lede{margin-left:auto;margin-right:auto}.ctas{display:flex;flex-wrap:wrap;gap:12px;justify-content:center;margin:0 0 18px}</style>
+<style>.center h1{overflow-wrap:anywhere}.center{text-align:center;max-width:560px;margin:0 auto}.center .lede{margin-left:auto;margin-right:auto}#nameF{margin:0 0 18px}#nameF label{display:block;margin:0 0 10px}#nameF .ctas{margin:0 0 8px}#nameF input{flex:0 1 240px;min-width:0;height:46px;padding:0 16px;border:1px solid #6b7785;border-radius:99px;background:#000;color:var(--ink);font:inherit}.ctas{display:flex;flex-wrap:wrap;gap:12px;justify-content:center;margin:0 0 18px}</style>
 </head>
 <body>
 <aside class="bwx-strip" aria-label="bWalletX"><a href="https://bwalletx.com"><svg viewBox="23 8 74 100" aria-hidden="true" focusable="false"><defs><linearGradient id="bwx-g" gradientUnits="userSpaceOnUse" x1="0" y1="12" x2="0" y2="105"><stop offset="0" stop-color="#FFE58A"/><stop offset=".55" stop-color="#FFD24D"/><stop offset="1" stop-color="#C98F00"/></linearGradient><mask id="bwx-m"><rect width="140" height="140" fill="#fff"/><circle cx="60" cy="72" r="15" fill="#000"/></mask></defs><g fill="url(#bwx-g)" mask="url(#bwx-m)"><polygon points="45,12 45,76 27,76 27,30"/><circle cx="60" cy="72" r="33"/></g></svg><span>Part of <b>bWalletX</b></span><span class="bwx-go" aria-hidden="true">&rarr;</span></a></aside>
@@ -29,6 +29,7 @@
     <h1 id="title">You’re invited.</h1>
     <p class="lede" id="lede">Checking your invite…</p>
     <div class="ctas" id="ctas"><span data-bwx></span><a class="btn btn-ghost" href="https://bwalletx.com/get">Get bWalletX</a></div>
+    <form id="nameF" hidden><label for="nameN" id="nameQ"></label><div class="ctas"><input id="nameN" maxlength="40" autocomplete="given-name" placeholder="Your name"><button class="btn btn-blue" id="nameGo">Tell them</button></div><p class="small" id="nameS" role="status"></p></form>
     <p id="giftLine" style="color:var(--gold);font:600 18px 'Space Grotesk';margin:0 0 6px" hidden></p>
     <p class="small" id="giftMeta" style="margin:0 0 14px;color:#d8d3c5" hidden></p>
     <p class="small" id="from"></p>
@@ -95,10 +96,19 @@
     const said = $('lede');
     const r = await fetch('/api/claims', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ t }) }).then(async (x) => ({ ok: x.ok, ...await x.json() })).catch(() => ({}));
     $('again')?.remove();
-    if (r.ok) { said.textContent = ON; return; }
+    if (r.ok) { said.textContent = ON; if (inv.network === 'link') askName(); return; }
     said.textContent = r.notYet ? r.error : 'You’re connected, but we couldn’t record that you took this invite, so your friend won’t see that you joined yet.';
     const b = document.createElement('button'); b.className = 'btn btn-ghost'; b.type = 'button'; b.id = 'again'; b.textContent = 'Try again';
     b.onclick = () => { b.disabled = true; b.textContent = 'Trying…'; record(); }; $('ctas').prepend(b);
+  };
+  // A link posted anywhere isn't made for anybody by name, so whoever joins can say theirs. It's up to them.
+  const askName = () => {
+    $('nameQ').textContent = 'What does ' + (inv.fromName || 'your friend') + ' call you?'; $('nameS').textContent = 'They’ll see this name, and that you joined. You can leave it out.'; $('nameF').hidden = false;
+    $('nameF').onsubmit = async (e) => {
+      e.preventDefault(); $('nameGo').disabled = true;
+      const r = await fetch('/api/claims', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ t, name: $('nameN').value }) }).then((x) => x.json()).catch(() => ({}));
+      $('nameGo').disabled = false; $('nameS').textContent = r.named ? 'Done. They’ll see “' + r.named + '”.' : r.error || 'That didn’t work. Try again.';
+    };
   };
   const gold = (key) => {
     if (done || !key) return; done = true;

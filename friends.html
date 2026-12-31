@@ -46,6 +46,39 @@
           </div>
         </div>
       </section>
+      <section class="big x" id="x" aria-labelledby="xH">
+        <div>
+          <h2 id="xH">Your X friends</h2>
+          <div class="part">
+            <h3>1. Post one link</h3>
+            <p>One post, for everyone who knows you there. Whoever joins can tell you their name.</p>
+            <button class="btn btn-blue" type="button" id="xConnect">Connect bWalletX to get your link</button>
+            <form id="xLinkF" hidden><label for="xName">Your first name, so friends see who it’s from</label><div><input id="xName" maxlength="40" autocomplete="given-name" placeholder="First name"><button class="btn btn-blue" id="xGet">Get my link</button></div></form>
+            <div id="xOut" hidden><p class="post"><span id="xWords"></span> <b id="xUrl"></b></p><div class="row"><a class="btn btn-blue" id="xPost" target="_blank" rel="noopener noreferrer">Open X with this post</a><button class="btn btn-ghost" type="button" id="xCopy">Copy link</button></div><p class="small">Nothing is posted until you press Post on X.</p></div>
+            <p class="err" id="xErr" role="alert"></p>
+            <div id="xJoined"></div>
+          </div>
+          <div class="part">
+            <h3>2. Bring your X file</h3>
+            <div id="xBack" tabindex="-1" hidden><p><b>You asked X for your file on <span id="xWhen"></span>.</b> X emails you when it’s ready. Download it from X, then choose it here.</p></div>
+            <p id="xWhat">X will send you a file of the people you follow and who follow you. It has account numbers, not names. You can open each one on X to see who it is.</p>
+            <div class="row"><button class="btn btn-blue" type="button" data-file="x">Choose my X file</button><button class="btn btn-ghost" type="button" id="xShow" aria-expanded="false" aria-controls="xHow">Show me how</button></div>
+            <div id="xHow" hidden>
+              <ol>
+                <li>In X, open <b>Settings and privacy</b>, then <b>Your account</b>, then <b>Download an archive of your data</b>.</li>
+                <li>Confirm your password, then press <b>Request archive</b>.</li>
+                <li>Wait. X can take a day or more, sometimes a few days. It sends an email and a notification when it’s ready.</li>
+                <li>Download the file, signed in to X in the same browser. Leave it as a .zip.</li>
+                <li>Come back to this page and choose it.</li>
+              </ol>
+              <button class="btn btn-ghost" type="button" id="xAsked">I’ve asked X for it</button>
+              <p class="small">Press that and this page will remember where you were, on this device only.</p>
+              <button type="button" class="link" id="xForget">I haven’t asked X yet</button>
+            </div>
+            <p class="small">Your file is read on this device, and we open only its two lists of people. Once you connect bWalletX, we check those account numbers to see who’s already here. We don’t keep them. To limit how many checks are made, we also keep scrambled codes of your wallet and your internet address. After about two days they’re deleted, the next time somebody uses the check. An invite you make for somebody has their account number in it.</p>
+          </div>
+        </div>
+      </section>
       <h2 id="orH">Or bring them from</h2>
       <div class="tiles" id="tiles">
         <button type="button" class="tile" data-tile="facebook" aria-expanded="false" aria-controls="t-facebook">Facebook</button>
@@ -56,19 +89,18 @@
         <div class="open" id="t-linkedin" hidden><p>Settings → Data privacy → Get a copy of your data → Connections.</p><div><button class="btn btn-blue" type="button" data-file="any">Choose my LinkedIn file</button></div><p class="small">Then choose the file here, or drop it anywhere on this page. It’s read on this device.</p></div>
         <button type="button" class="tile" data-tile="telegram" aria-expanded="false" aria-controls="t-telegram">Telegram</button>
         <div class="open" id="t-telegram" hidden><p>Telegram Desktop → Settings → Advanced → Export Telegram data. Tick contacts and chats. HTML or JSON both work: choose the DataExport folder.</p><div><button class="btn btn-blue" type="button" data-file="any">Choose my Telegram file</button><button class="btn btn-ghost" type="button" data-file="dir">Choose a folder</button></div><p class="small">Then choose the file here, or drop it anywhere on this page. It’s read on this device.</p></div>
-        <button type="button" class="tile" data-tile="x" aria-expanded="false" aria-controls="t-x">X</button>
-        <div class="open" id="t-x" hidden><p>Settings → Your account → Download an archive. X gives account numbers only, so names show later.</p><div><button class="btn btn-blue" type="button" data-file="any">Choose my X file</button></div><p class="small">Then choose the file here, or drop it anywhere on this page. It’s read on this device. Once you connect bWalletX, we check the X account numbers in it to see who’s already here.</p></div>
       </div>
       <input type="file" id="files" multiple hidden><input type="file" id="dir" webkitdirectory multiple hidden>
       <p class="note">Nobody is messaged. You pick who to invite, and you send it yourself. Your list isn’t saved: when you close this page, it’s gone.</p>
       <p class="small">Want friends to find <em>you</em>? <a href="/link/x" style="color:var(--blue)">Link your X handle to your bWalletX</a>.</p>
       <p class="small">Rather post one link everywhere? <a href="/invite-link" style="color:var(--blue)">Get your own link</a>.</p>
-      <p class="small">Each link only says your bWalletX identity, their name, where you know them from and when it was made. Making invites sends us those friends’ names and networks, and we keep a name once that friend takes your invite. We don’t ask for email addresses or phone numbers, and your friends’ stay on this device. If a name looks like one, we’re sent “A phone contact” instead, or the same for another network. This can miss a short number or one written in words, so check the names before you invite. The Email and Text buttons open your own apps. If you open an X archive, we check the X account numbers in it once you connect bWalletX, to see who’s already here.</p>
+      <p class="small">Each link only says your bWalletX identity, their name, where you know them from and when it was made. Making invites sends us those friends’ names and networks, and we keep a name once that friend takes your invite. We don’t ask for email addresses or phone numbers, and your friends’ stay on this device. If a name looks like one, we’re sent “A phone contact” instead, or the same for another network. This can miss a short number or one written in words, so check the names before you invite. The Email and Text buttons open your own apps. If you open an X archive, we check the X account numbers in it once you connect bWalletX, to see who’s already here, up to 10,000 a day.</p>
     </section>
   </main>
 </div>
-<div class="foot hidden" id="foot"><span id="picked"></span><button class="btn btn-ghost" type="button" id="all">Pick all shown</button><button class="btn btn-ghost" type="button" id="none">Cancel</button><button class="btn btn-blue" type="button" id="make">Make invites</button></div>
+<div class="foot hidden" id="foot"><span id="picked"></span><button class="btn btn-ghost" type="button" id="all">Pick all</button><button class="btn btn-ghost" type="button" id="none">Cancel</button><button class="btn btn-blue" type="button" id="make">Make invites</button></div>
 <dialog id="connectFirst" aria-labelledby="cfH"><h2 id="cfH">Connect bWalletX first?</h2><p>On a phone, connecting can bring you back in a new tab. A list you’d already opened would still be in this one. Connect now, and your list and your invites stay together.</p><button class="btn btn-blue" type="button" id="connectGo">Connect bWalletX</button><button class="btn btn-ghost" type="button" id="connectNot">Carry on without it</button></dialog>
+<dialog id="nameIt" aria-labelledby="nameH"><form id="nameF"><h2 id="nameH">Who is this?</h2><p>A name only you see. It stays on this page, isn’t sent to us, and goes when you close the page.</p><input id="nameN" maxlength="60" autocomplete="off" aria-labelledby="nameH"><button class="btn btn-blue" id="nameOk">Save</button><button class="btn btn-ghost" type="button" id="nameNo">Cancel</button></form></dialog>
 <p class="say" id="say" role="status"></p>
 <script src="https://connect.bwalletx.com/v0.9/connect.js" crossorigin="anonymous"></script>
 <script src="/connect-backup.js"></script>
